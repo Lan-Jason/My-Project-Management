@@ -48,6 +48,7 @@ button:disabled{opacity:.35}.two{display:flex;gap:6px}.two>*{flex:1;min-width:0;
 .opt{flex-wrap:wrap}.opt button,.opt .mini{flex:1 0 auto;min-width:36px;padding:0 8px;white-space:nowrap}.opt .dot{flex:1 1 30px;min-width:30px;padding:0}.two,.top,.seg,.bar1{flex-wrap:wrap}.two>*{flex:1 1 90px}button{white-space:nowrap}.row{white-space:normal}.cal em{position:absolute;bottom:3px;left:0;right:0;display:flex;justify-content:center;gap:2px}.cal em i{position:static}.li input[type=color]{flex:none;width:52px;height:44px;padding:2px}
 .ph{position:relative}.cnt{position:absolute;right:2px;bottom:2px;background:rgba(0,0,0,.75);color:#fff;border-radius:4px;padding:0 5px;font-style:normal;font-size:12px}
 nav button{min-width:0;padding:0 2px}
+.form input[type=password]{width:100%;min-height:44px;margin-bottom:6px;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:0 10px}
 </style></head><body>
 <main id="m"></main>
 <nav id="n"></nav>
@@ -329,14 +330,34 @@ async function send(blob,name,share){
 }
 const shareBtn=(attr,t)=>navigator.share?`<button ${attr} style="width:100%;margin-top:8px">${t}</button>`:'';
 /* ---------- 備份 ---------- */
-const backupHTML=()=>{const last=load('lastBackup','');return `<h3>備份與還原</h3><p class="sub">上次備份：${esc(last||'尚未備份')}。建議每天備份一次。</p><button class="pri" data-bk="down" style="width:100%">下載完整備份</button>${shareBtn('data-bk="share"','分享備份檔')}<label class="mini" style="margin-top:8px">匯入備份檔<input type="file" id="restore" accept=".txt,.json" hidden></label><p id="msg" class="sub" role="status">${esc(note)}</p>`};
+const backupHTML=()=>{const last=load('lastBackup','');return `<h3>備份與還原</h3><p class="sub">上次備份：${esc(last||'尚未備份')}。建議每天備份一次。</p><label><input type="checkbox" id="usepw"> 設定備份密碼</label><div id="pwbox" class="form" hidden><input type="password" id="pw1" autocomplete="new-password" aria-label="備份密碼" placeholder="密碼（至少 6 字，建議 12 字以上）"><input type="password" id="pw2" autocomplete="new-password" aria-label="再輸入一次密碼" placeholder="再輸入一次"><p class="urg">忘記密碼就無法還原，請另外記下。</p></div>${locked?'<div class="form"><p><b>這個備份檔有密碼</b></p><input type="password" id="pwin" aria-label="輸入備份密碼" placeholder="輸入備份密碼"><button class="pri" data-pw="open" style="width:100%;margin:6px 0">解密並匯入</button></div>':''}<button class="pri" data-bk="down" style="width:100%">下載完整備份</button>${shareBtn('data-bk="share"','分享備份檔')}<label class="mini" style="margin-top:8px">匯入備份檔<input type="file" id="restore" accept=".txt,.json" hidden></label><p id="msg" class="sub" role="status">${esc(note)}</p>`};
 async function backup(share){
- const blob=new Blob([JSON.stringify({app:'site-log',ver:1,items,prog,shots,plans,projects,vendors,floors,trades,tags,geo,cats,floorsBy,op})],{type:'text/plain'});
- if(await send(blob,`工地日誌備份_${today()}.txt`,share))save('lastBackup',today());
+ const say=t=>{const x=$('msg');if(x)x.textContent=t};
+ let text=JSON.stringify({app:'site-log',ver:1,items,prog,shots,plans,projects,vendors,floors,trades,tags,geo,cats,floorsBy,op});
+ const locking=$('usepw')?.checked;
+ if(locking){const a=$('pw1').value;if(a.length<6||a!==$('pw2').value){say(a.length<6?'密碼至少 6 個字。':'兩次輸入的密碼不一樣。');return}
+  say('加密中…');try{text=await seal(text,a)}catch(_){say('此瀏覽器無法加密，備份未產生。');return}}
+ const blob=new Blob([text],{type:'text/plain'}),name=`工地日誌備份_${today()}${locking?'_加密':''}.txt`;
+ const go_=async()=>{if(await send(blob,name,share))save('lastBackup',today())};
+ if(share&&locking){say('');const b=document.createElement('button');b.textContent='加密完成，按此分享';b.style.width='100%';b.onclick=go_;$('msg').before(b);return}
+ go_();
 }
+/* ---------- 備份加密：PBKDF2 + AES-256-GCM ---------- */
+let locked=null;
+const b64=u=>{let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode(...u.subarray(i,i+32768));return btoa(s)};
+const unb64=t=>{const s=atob(t),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u};
+const keyOf=async(pw,salt)=>crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:600000},await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']),{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+async function seal(text,pw){const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+ const out=await crypto.subtle.encrypt({name:'AES-GCM',iv},await keyOf(pw,salt),new TextEncoder().encode(text));
+ return JSON.stringify({app:'site-log-enc',salt:b64(salt),iv:b64(iv),data:b64(new Uint8Array(out))})}
+async function unlock(){const pw=$('pwin').value,say=t=>$('msg').textContent=t;say('解密中…');
+ try{const d=locked,out=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(d.iv)},await keyOf(pw,unb64(d.salt)),unb64(d.data)),text=new TextDecoder().decode(out);locked=null;await restore({text:async()=>text})}
+ catch(_){say('密碼錯誤或檔案已損壞，資料沒有變動。')}}
+document.addEventListener('change',e=>{if(e.target.id==='usepw')$('pwbox').hidden=!e.target.checked});
+document.addEventListener('click',e=>{if(e.target.closest('[data-pw]'))unlock()});
 const clean=(v,k)=>{if(k==='photos')return Array.isArray(v)?v.filter(u=>/^data:image\/\w+;base64,[\w+\/=]+$/.test(u)):[];if(k==='photo'||k==='url')return /^data:image\/\w+;base64,[\w+\/=]+$/.test(v)?v:'';return typeof v==='string'?v.replace(/</g,'＜').replace(/>/g,'＞').replace(/"/g,'＂'):v};
 async function restore(file){
- try{const d=JSON.parse(await file.text(),(k,v)=>clean(v,k));if(d.app!=='site-log')throw 0;let n=0;
+ try{const d=JSON.parse(await file.text(),(k,v)=>clean(v,k));if(d.app==='site-log-enc'){locked=d;note='請輸入密碼。';exportView();return}if(d.app!=='site-log')throw 0;let n=0;
   for(const [type,a] of Object.entries(lists()))for(const r of d[type]||[]){const i=a.findIndex(x=>x.uid===r.uid);
    if(i<0){if(type==='items'){r.id=Number(r.id)||0;if(a.some(x=>x.id===r.id))r.id=Math.max(0,...a.map(x=>x.id))+1}r.keep=true;a.push(r);n++}
    else if(r.t>a[i].t){r.id=a[i].id;r.keep=true;a[i]=r;n++}}
