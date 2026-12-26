@@ -229,7 +229,7 @@ const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(_){re
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(_){}};
 let projects=load('projects',['示範案場','示範案場 B']),vendors=load('vendors',['甲水電','乙油漆','丙木作']),op=load('pdfop',{proj:true,vendor:true,date:true,floor:true,text:true,due:true,after:true,per:2}),docs=[];
 const fields=[['proj','專案名稱'],['vendor','協力廠商'],['date','日期'],['floor','樓層'],['text','缺失內容'],['due','改善期限'],['after','改善後空格']];
-const TPL={vendor:['廠商改善通知',2],floor:['樓層缺失表',2],trade:['工種缺失表',2],all:['全案缺失總表',4]};
+const TPL={vendor:['協助改善事項',2],floor:['樓層缺失表',2],trade:['工種缺失表',2],all:['全案缺失總表',4]};
 let ex={src:'all',proj:'',floor:'',trade:'',vendor:'',open:true,prog:false};
 async function pdfView(){
  const tpl=TPL[op.tpl]?op.tpl:'vendor',useSel=ex.src==='sel'&&sel.size;
@@ -248,7 +248,7 @@ async function pdfView(){
  const out=[];
  for(const d of g.values()){const chunks=[];let c=[];for(const i of d.list){if(c.length&&(c.length>=op.per||tpl==='floor'&&c[0].floor!==i.floor)){chunks.push(c);c=[]}c.push(i)}if(c.length)chunks.push(c);
   const title=d.list.every(i=>!i.isProg)?'':'工作資料';
-  const pages=[];for(const [n,a] of chunks.entries())pages.push(await page(a,{proj:d.proj,tpl,title,right:(tpl==='floor'?a[0].floor:tpl==='vendor'&&!op.vendor?'':d.label)+'（共 '+d.list.length+' 筆）'},n+1,chunks.length));out.push({vendor:d.label,proj:d.proj,pages})}
+  const pages=[];for(const [n,a] of chunks.entries())pages.push(await page(a,{proj:d.proj,tpl,title,right:(tpl==='floor'?a[0].floor:tpl==='vendor'&&!op.vendor?'':d.label)+'（共 '+d.list.length+' 筆）'},n+1,chunks.length));out.push({vendor:d.label,proj:d.proj,dates:d.list.map(i=>i.date),pages})}
  if(pdfView.run!==mine||view!=='pdf'||!l.length)return;docs=out;
  $('pv').innerHTML=docs.map((d,x)=>`<p><b>${esc(d.vendor)}</b>　${esc(d.proj)}　共 ${d.pages.length} 頁</p><button class="pri" data-dl="${x}" style="width:100%;margin-bottom:8px">下載 PDF</button>${d.pages.map(u=>`<img src="${u}" alt="PDF 頁面預覽" style="width:100%;border:1px solid var(--line);margin-bottom:10px">`).join('')}`).join('')+'<p id="msg" class="sub" role="status"></p>';
 }
@@ -257,7 +257,13 @@ document.addEventListener('change',e=>{const k=e.target.dataset.ex;if(!k)return;
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.exall){ex.src='all';sel.clear();pdfView()}},false);
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&b.dataset.go==='pdf'){ex.src=b.dataset.all?'all':'sel';if(b.dataset.all)sel.clear()}},true);
 const canShare=()=>{try{return !!navigator.canShare&&navigator.canShare({files:[new File(['x'],'a.pdf',{type:'application/pdf'})]})}catch(_){return false}};
-const pdfName=d=>`缺失通知_${d.proj}_${d.vendor}.pdf`.replace(/[\\/:*?"<>|]/g,'_');
+const span=a=>{const s=[...a].sort();return !s.length?today():s[0]===s.at(-1)?s[0]:s[0]+'~'+s.at(-1)};
+const safeName=n=>n.replace(/[\\/:*?"<>|]/g,'_');
+function photoName(u){const all=[...items,...prog],r=all.find(x=>pics(x).includes(u));
+ if(!r){const p=plans.find(x=>x.photo===u);return safeName(p?p.proj+'_'+p.floor+'平面圖':cam.project+'_'+(cam.other&&cam.date||today()))}
+ const same=all.filter(x=>x.proj===r.proj&&x.date===r.date).sort((a,b)=>String(a.uid).localeCompare(String(b.uid))).flatMap(pics);
+ return safeName(r.proj+'_'+r.date+(same.length>1?'_'+String(same.indexOf(u)+1).padStart(2,'0'):''))}
+const pdfName=d=>(d.proj+'_'+span(d.dates)+(docs.filter(x=>x.proj===d.proj&&span(x.dates)===span(d.dates)).length>1?'_'+d.vendor:'')+'.pdf').replace(/[\\/:*?"<>|]/g,'_');
 function makePdf(d){const pdf=new jspdf.jsPDF({unit:'mm',format:'a4'});d.pages.forEach((u,i)=>{if(i)pdf.addPage();pdf.addImage(u,'JPEG',0,0,210,297)});return pdf.output('blob')}
 function wrap(x,s,w,max){const r=[];let l='';for(const c of s){if(c==='\n'){r.push(l);l='';continue}if(l&&x.measureText(l+c).width>w){r.push(l);l=''}l+=c}r.push(l);if(r.length>max){r.length=max;r[max-1]=r[max-1].slice(0,-1)+'…'}return r}
 const pic=u=>new Promise(r=>{if(!u)return r(null);const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=u});
@@ -265,7 +271,7 @@ async function page(list,head,no_,total){
  const c=document.createElement('canvas');c.width=1240;c.height=1754;const x=c.getContext('2d');
  const font=(s,b)=>x.font=`${b?700:400} ${s}px "Noto Sans TC",sans-serif`;
  x.fillStyle='#fff';x.fillRect(0,0,1240,1754);x.fillStyle='#111';x.textBaseline='top';
- font(36,1);x.fillText(wrap(x,(op.proj?head.proj+'　':'')+(head.title||(head.tpl==='vendor'?'缺失改善通知':TPL[head.tpl][0])),760,1)[0],50,40);
+ font(36,1);x.fillText(wrap(x,(op.proj?head.proj+'　':'')+(head.title||TPL[head.tpl][0]),760,1)[0],50,40);
  if(head.right){font(30,1);x.textAlign='right';x.fillText(wrap(x,head.right,330,1)[0],1190,44);x.textAlign='left'}
  x.fillRect(50,96,1140,4);
  const cols=op.per===4?2:1,rows=op.per===1?1:2,cw=(1140-(cols-1)*24)/cols,ch=1590/rows;
@@ -383,7 +389,7 @@ document.addEventListener('change',async e=>{const t=e.target,f=t.files&&t.files
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
  if(d.go){note='';if(d.go==='log'){pe=null;rep=null;logView()}return}
  if(d.bk)return backup(d.bk==='share');
- if(d.rp)return send(makePdf(rep),`工作日誌_${rep.from}_${rep.to}.pdf`,d.rp==='share');
+ if(d.rp)return send(makePdf(rep),safeName(`${pfilter||'全部專案'}_${span([rep.from,rep.to])}.pdf`),d.rp==='share');
  if(d.m){const t=new Date(calM+'-01T00:00:00Z');t.setUTCMonth(t.getUTCMonth()+ +d.m);calM=t.toISOString().slice(0,7);calD=''}
  else if(d.day2)calD=d.day2;
  else if(d.pg===undefined)return;
@@ -535,7 +541,7 @@ let V=null;const VP=new Map();
 const toBlob=u=>{const [h,d]=u.split(','),a=atob(d),b=new Uint8Array(a.length);for(let i=0;i<a.length;i++)b[i]=a.charCodeAt(i);return new Blob([b],{type:h.slice(5,h.indexOf(';'))})};
 function openView(u,list){list=list&&list.length?list:[u];V={u,list,i:Math.max(0,list.indexOf(u)),s:1,x:0,y:0};const d=document.createElement('div');d.id='vw';d.innerHTML=`<div class="bar1"><button data-v="close">關閉</button><button data-v="down">下載</button></div>${list.length>1?`<div class="bar1" style="margin-top:6px"><button data-v="prev">‹ 上一張</button><span id="vn" style="align-self:center">${V.i+1} / ${list.length}</span><button data-v="next">下一張 ›</button></div>`:''}<div id="vs"><img id="vi" alt="照片全畫面" draggable="false"></div><p id="vmsg" role="status"></p>`;document.body.append(d);$('vi').src=u}
 const vdraw=()=>{$('vi').style.transform=`translate(${V.x}px,${V.y}px) scale(${V.s})`};
-document.addEventListener('click',e=>{const t=e.target;if(t.closest('#vw')){const b=t.closest('button');if(!b)return;if(b.dataset.v==='close'){$('vw').remove();V=null;VP.clear()}else if(b.dataset.v==='prev'||b.dataset.v==='next')turn(b.dataset.v==='next'?1:-1);else{const bl=toBlob(V.u);send(bl,`工地照片_${today()}_${Date.now()%100000}.${bl.type.includes('png')?'png':'jpg'}`,b.dataset.v==='share')}e.stopPropagation();return}
+document.addEventListener('click',e=>{const t=e.target;if(t.closest('#vw')){const b=t.closest('button');if(!b)return;if(b.dataset.v==='close'){$('vw').remove();V=null;VP.clear()}else if(b.dataset.v==='prev'||b.dataset.v==='next')turn(b.dataset.v==='next'?1:-1);else{const bl=toBlob(V.u);send(bl,photoName(V.u)+(bl.type.includes('png')?'.png':'.jpg'),b.dataset.v==='share')}e.stopPropagation();return}
  if(t.closest('button[data-x]'))return;const u=t.tagName==='IMG'?t.src:t.classList.contains('ph')?(t.style.backgroundImage.match(/url\("?([^"]*)"?\)/)||[])[1]:null;
  if(u&&u.startsWith('data:image')){e.preventDefault();e.stopPropagation();openView(u,groupOf(t))}},true);
 document.addEventListener('pointerdown',e=>{if(!V||!e.target.closest('#vs'))return;VP.set(e.pointerId,{x:e.clientX,y:e.clientY});$('vs').setPointerCapture(e.pointerId)});
@@ -623,7 +629,7 @@ document.addEventListener('change',e=>{const r=e.target.dataset?.ren;if(!r||!r.s
 /* ---------- 匯出入口 ---------- */
 function exportView(){
  m.innerHTML=`<h1>匯出</h1><label for="xp">專案</label><select id="xp" style="width:100%;min-height:44px"><option value="">全部專案</option>${opts(projects,pfilter)}</select>
- <h3>缺失通知</h3><p class="sub">依樓層、工種、協力廠匯總。</p><button class="pri" data-go="pdf" data-all="1" style="width:100%">匯出缺失 PDF</button>
+ <h3>協助改善事項</h3><p class="sub">依樓層、工種、協力廠匯總。</p><button class="pri" data-go="pdf" data-all="1" style="width:100%">匯出缺失 PDF</button>
  <h3>工作日誌</h3><div class="two"><button data-rep="day">今天</button><button data-rep="week">本週</button><button data-rep="month">本月</button></div><p class="sub">進入後可自訂日期。</p>${backupHTML()}`;note='';
 }
 document.addEventListener('change',e=>{if(e.target.id==='xp')exportView()});
