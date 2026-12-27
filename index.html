@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <title>工地缺失日誌 介面原型</title>
-<meta name="claude:search" content="工地缺失與施工日誌的可點選介面原型。可記錄缺失與施工進度、用月曆查看、標註照片、匯出 PDF 與備份資料。簡潔的藍灰色系，支援手機與桌機。">
+<meta name="claude:search" content="工務專案系統：記錄缺失、施工進度與材料進出、用月曆查看、標註照片、匯出 PDF 與備份資料。簡潔的藍灰色系，支援手機與桌機。">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -49,6 +49,8 @@ button:disabled{opacity:.35}.two{display:flex;gap:6px}.two>*{flex:1;min-width:0;
 .ph{position:relative}.cnt{position:absolute;right:2px;bottom:2px;background:rgba(0,0,0,.75);color:#fff;border-radius:4px;padding:0 5px;font-style:normal;font-size:12px}
 nav button{min-width:0;padding:0 2px}
 .form input[type=password]{width:100%;min-height:44px;margin-bottom:6px;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:0 10px}
+#md{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center}#md .sheet{background:var(--bg);width:100%;max-width:520px;max-height:85%;display:flex;flex-direction:column;border-radius:14px 14px 0 0;padding:10px 14px calc(14px + env(safe-area-inset-bottom,0px))}#mdb{overflow-y:auto}@media(min-width:900px){#md{align-items:center}#md .sheet{border-radius:14px}}details{border-bottom:1px solid var(--line);margin:0}details summary{padding:10px 0;font-weight:700;color:var(--ink)}details p{margin:0 0 8px}details>button{margin-bottom:10px}
+table{border-collapse:collapse;width:100%;font-size:13px;text-align:center}th,td{border:1px solid var(--line);padding:4px;white-space:nowrap}
 </style></head><body>
 <main id="m"></main>
 <nav id="n"></nav>
@@ -65,13 +67,14 @@ function render(){
  n.innerHTML=[['list','缺失'],['log','日誌'],['cam','📷 拍照'],['plan','底圖'],['export','匯出'],['more','更多']].map(([k,t])=>`<button data-go="${k}" class="${k==='cam'?'pri':''}" ${view===k?'aria-current="page"':''}>${t}</button>`).join('');
  if(view==='list'){
   const l=items.filter(i=>i.done===filter&&match(i));
-  m.innerHTML=`<div class="top"><div><h1>缺失清單</h1><div class="sub">資料存在本機</div></div><span><button data-go="find">搜尋</button> <button data-go="new">＋ 缺失</button> <button data-a="sel">${selecting?'取消':'選取'}</button></span></div>
+  m.innerHTML=`<div class="top"><div><h1>缺失清單</h1><div class="sub">工務專案系統 v5.0</div></div><span><button data-go="find">搜尋</button> <button data-go="new">＋ 缺失</button> <button data-a="sel">${selecting?'取消':'選取'}</button></span></div>
   ${listFilters()}<div class="seg"><button data-f="0" aria-pressed="${!filter}">待處理 ${items.filter(i=>!i.done).length}</button><button data-f="1" aria-pressed="${filter}">已結案 ${items.filter(i=>i.done).length}</button>${selecting?'<button data-a="all">全選</button>':''}</div>
   ${l.map(i=>`<button class="row" data-id="${i.id}">${selecting?`<input type="checkbox" tabindex="-1" ${sel.has(i.id)?'checked':''}>`:''}<span class="ph" data-g="items:${i.uid}"${bg(i)}>${i.photo?badge(i):'照片'}</span><span class="t"><b>${esc(i.text)}</b><span class="sub">${no(i.id)}　${esc(i.floor)}　${esc(i.vendor)}　${i.date.slice(5)}</span>${i.urgent?'<br><span class="urg">緊急</span>':''}</span></button>`).join('')||'<p class="sub">目前沒有缺失。</p>'}
   ${selecting&&sel.size?`<div class="bar"><button class="pri" data-go="pdf">匯出給廠商（${sel.size} 筆）</button></div>`:''}`;
  } else if(view==='cam'){
   camView();
  } else if(view==='log'){logView();
+ } else if(view==='mat'){matView();
  } else if(view==='export'){exportView();
  } else if(view==='plan'){planView();
  } else if(view==='find'){findView();
@@ -208,7 +211,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(d.e==='next'){step=2;hi=null}
  else if(d.e==='draw')step=1;
  else if(d.e==='keep'){keep();return}
- else if(d.e==='floors')cam.floorEdit=true;
+ else if(d.e==='floors'){planProj=cam.project;openModal('f');return}
  else if(d.e==='floorsDone')cam.floorEdit=false;
  else if(d.e==='fadd'){const v=$('fn').value.trim();if(!v||floors.includes(v))return;floors.push(v)}
  else if(d.fd!==undefined)floors.splice(+d.fd,1);
@@ -230,10 +233,10 @@ const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(_){re
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(_){}};
 let projects=load('projects',['示範案場','示範案場 B']),vendors=load('vendors',['甲水電','乙油漆','丙木作']),op=load('pdfop',{proj:true,vendor:true,date:true,floor:true,text:true,due:true,after:true,per:2}),docs=[];
 const fields=[['proj','專案名稱'],['vendor','協力廠商'],['date','日期'],['floor','樓層'],['text','缺失內容'],['due','改善期限'],['after','改善後空格']];
-const TPL={vendor:['協助改善事項',2],floor:['樓層缺失表',2],trade:['工種缺失表',2],all:['全案缺失總表',4]};
+
 let ex={src:'all',proj:'',floor:'',trade:'',vendor:'',open:true,prog:false};
 async function pdfView(){
- const tpl=TPL[op.tpl]?op.tpl:'vendor',useSel=ex.src==='sel'&&sel.size;
+ const T=getT(),tpl=T.group,useSel=ex.src==='sel'&&sel.size;
  const pool=useSel?items.filter(i=>sel.has(i.id)):[...items.filter(i=>!ex.open||!i.done),...(ex.prog?prog.map(p=>({...p,isProg:true})):[])].filter(i=>['proj','floor','trade','vendor'].every(k=>!ex[k]||i[k]===ex[k]));
  const order=r=>{const k=fl(r.proj).indexOf(r.floor);return k<0?999:k},l=[...pool].sort((a,b)=>order(a)-order(b)||(a.id||0)-(b.id||0));
  const tally=k=>Object.entries(l.reduce((o,i)=>(o[i[k]||'未指定']=(o[i[k]||'未指定']||0)+1,o),{})).map(([n,c])=>`${esc(n)} ${c}`).join('、');
@@ -241,20 +244,20 @@ async function pdfView(){
  m.innerHTML=`<div class="top"><button ${useSel?'data-a="back"':'data-go="export"'}>返回</button><h1>匯出 PDF</h1></div>
  <h3>資料範圍</h3>${useSel?`<p class="sub">使用已勾選的 ${sel.size} 筆。</p><button data-exall="1">改用分類匯總</button>`:`<div class="two">${pick('proj','案場',projects)}${pick('floor','樓層',allFloors(ex.proj))}</div><div class="two" style="margin-top:6px">${pick('trade','工種',trades)}${pick('vendor','協力廠',vendors)}</div><div class="chk" style="margin-top:6px"><label><input type="checkbox" data-ex="open" ${ex.open?'checked':''}> 只含待處理缺失</label><label><input type="checkbox" data-ex="prog" ${ex.prog?'checked':''}> 加入進度紀錄</label></div>`}
  <p class="sub"><b>合計 ${l.length} 筆</b>${l.length?`<br>樓層：${tally('floor')}<br>工種：${tally('trade')}<br>協力廠：${tally('vendor')}`:''}</p>
- <label for="tpl">版型</label><select id="tpl" style="width:100%;min-height:44px">${Object.entries(TPL).map(([k,v])=>`<option value="${k}" ${k===tpl?'selected':''}>${v[0]}</option>`).join('')}</select><div class="chk">${fields.map(([k,t])=>`<label><input type="checkbox" id="o_${k}" ${op[k]?'checked':''}> ${t}</label>`).join('')}</div>
- <div class="seg">${[1,2,4].map(n=>`<button data-per="${n}" aria-pressed="${op.per===n}">每頁 ${n} 筆</button>`).join('')}</div><div id="pv">${l.length?'產生預覽中…':'沒有符合條件的資料。'}</div>`;
+ <label for="tpl">版型</label><div class="two"><select id="tpl" style="min-height:44px;flex:3">${tpls.map(t=>`<option value="${esc(t.id)}" ${t.id===T.id?'selected':''}>${esc(t.name)}</option>`).join('')}</select><button data-md="tpl" style="flex:1">編輯版型</button></div>
+ <div id="pv">${l.length?'產生預覽中…':'沒有符合條件的資料。'}</div>`;
  const mine=Symbol();pdfView.run=mine;const g=new Map();
- for(const i of l){const label=tpl==='vendor'?i.vendor||'未指定廠商':tpl==='trade'?i.trade||'未分類工種':TPL[tpl][0],k=i.proj+'\n'+label;g.has(k)||g.set(k,{proj:i.proj,label,list:[]});g.get(k).list.push(i)}
+ for(const i of l){const label=tpl==='vendor'?i.vendor||'未指定廠商':tpl==='trade'?i.trade||'未分類工種':T.name,k=i.proj+'\n'+label;g.has(k)||g.set(k,{proj:i.proj,label,list:[]});g.get(k).list.push(i)}
  try{await document.fonts.load('700 30px "Noto Sans TC"',l.map(i=>i.text).join(''))}catch(_){}
  const out=[];
  for(const d of g.values()){const chunks=[];let c=[];for(const i of d.list){if(c.length&&(c.length>=op.per||tpl==='floor'&&c[0].floor!==i.floor)){chunks.push(c);c=[]}c.push(i)}if(c.length)chunks.push(c);
   const title=d.list.every(i=>!i.isProg)?'':'工作資料';
-  const pages=[];for(const [n,a] of chunks.entries())pages.push(await page(a,{proj:d.proj,tpl,title,right:(tpl==='floor'?a[0].floor:tpl==='vendor'&&!op.vendor?'':d.label)+'（共 '+d.list.length+' 筆）'},n+1,chunks.length));out.push({vendor:d.label,proj:d.proj,dates:d.list.map(i=>i.date),pages})}
+  const pages=[];for(const [n,a] of chunks.entries())pages.push(await page(a,{proj:d.proj,name:T.name,tpl,title,right:(tpl==='floor'?a[0].floor:tpl==='vendor'&&!op.vendor?'':d.label)+'（共 '+d.list.length+' 筆）'},n+1,chunks.length));out.push({vendor:d.label,proj:d.proj,dates:d.list.map(i=>i.date),pages})}
  if(pdfView.run!==mine||view!=='pdf'||!l.length)return;docs=out;
  $('pv').innerHTML=docs.map((d,x)=>`<p><b>${esc(d.vendor)}</b>　${esc(d.proj)}　共 ${d.pages.length} 頁</p><button class="pri" data-dl="${x}" style="width:100%;margin-bottom:8px">下載 PDF</button>${d.pages.map(u=>`<img src="${u}" alt="PDF 頁面預覽" style="width:100%;border:1px solid var(--line);margin-bottom:10px">`).join('')}`).join('')+'<p id="msg" class="sub" role="status"></p>';
 }
 document.addEventListener('change',e=>{const k=e.target.dataset.ex;if(!k)return;ex[k]=e.target.type==='checkbox'?e.target.checked:e.target.value;
- if(['floor','trade','vendor'].includes(k)&&ex[k]){op.tpl=k;op.per=TPL[k][1];save('pdfop',op)}pdfView()});
+ if(['floor','trade','vendor'].includes(k)&&ex[k])applyT(k);pdfView()});
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.exall){ex.src='all';sel.clear();pdfView()}},false);
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&b.dataset.go==='pdf'){ex.src=b.dataset.all?'all':'sel';if(b.dataset.all)sel.clear()}},true);
 const canShare=()=>{try{return !!navigator.canShare&&navigator.canShare({files:[new File(['x'],'a.pdf',{type:'application/pdf'})]})}catch(_){return false}};
@@ -272,7 +275,7 @@ async function page(list,head,no_,total){
  const c=document.createElement('canvas');c.width=1240;c.height=1754;const x=c.getContext('2d');
  const font=(s,b)=>x.font=`${b?700:400} ${s}px "Noto Sans TC",sans-serif`;
  x.fillStyle='#fff';x.fillRect(0,0,1240,1754);x.fillStyle='#111';x.textBaseline='top';
- font(36,1);x.fillText(wrap(x,(op.proj?head.proj+'　':'')+(head.title||TPL[head.tpl][0]),760,1)[0],50,40);
+ font(36,1);x.fillText(wrap(x,(op.proj?head.proj+'　':'')+(head.title||head.name),760,1)[0],50,40);
  if(head.right){font(30,1);x.textAlign='right';x.fillText(wrap(x,head.right,330,1)[0],1190,44);x.textAlign='left'}
  x.fillRect(50,96,1140,4);
  const cols=op.per===4?2:1,rows=op.per===1?1:2,cw=(1140-(cols-1)*24)/cols,ch=1590/rows;
@@ -302,7 +305,7 @@ const shift=(d,n)=>{const t=new Date(d+'T00:00:00Z');t.setUTCDate(t.getUTCDate()
 /* ---------- 永久儲存：每筆紀錄分開寫入 ---------- */
 const seen=new Map();
 const sig=r=>JSON.stringify(r,(k,v)=>k==='t'?undefined:(k==='photo'||k==='url')&&v?v.length+v.slice(-40):k==='photos'&&v?v.map(u=>u.length+u.slice(-40)):v);
-const lists=()=>({items,prog,shots,plans});
+const lists=()=>({items,prog,shots,plans,mats});
 function warn(t){let w=$('warn');if(!w){w=document.createElement('div');w.id='warn';w.setAttribute('role','alert');w.style.cssText='position:fixed;top:env(safe-area-inset-top,0px);left:0;right:0;z-index:50;background:#b3261e;color:#fff;padding:10px';document.body.append(w)}w.textContent=t}
 function persist(){
  if(!db)return;const live=new Set(),tx=db.transaction('r','readwrite'),st=tx.objectStore('r'),done=[];
@@ -333,11 +336,11 @@ const shareBtn=(attr,t)=>navigator.share?`<button ${attr} style="width:100%;marg
 const backupHTML=()=>{const last=load('lastBackup','');return `<h3>備份與還原</h3><p class="sub">上次備份：${esc(last||'尚未備份')}。建議每天備份一次。</p><label><input type="checkbox" id="usepw"> 設定備份密碼</label><div id="pwbox" class="form" hidden><input type="password" id="pw1" autocomplete="new-password" aria-label="備份密碼" placeholder="密碼（至少 6 字，建議 12 字以上）"><input type="password" id="pw2" autocomplete="new-password" aria-label="再輸入一次密碼" placeholder="再輸入一次"><p class="urg">忘記密碼就無法還原，請另外記下。</p></div>${locked?'<div class="form"><p><b>這個備份檔有密碼</b></p><input type="password" id="pwin" aria-label="輸入備份密碼" placeholder="輸入備份密碼"><button class="pri" data-pw="open" style="width:100%;margin:6px 0">解密並匯入</button></div>':''}<button class="pri" data-bk="down" style="width:100%">下載完整備份</button>${shareBtn('data-bk="share"','分享備份檔')}<label class="mini" style="margin-top:8px">匯入備份檔<input type="file" id="restore" accept=".txt,.json" hidden></label><p id="msg" class="sub" role="status">${esc(note)}</p>`};
 async function backup(share){
  const say=t=>{const x=$('msg');if(x)x.textContent=t};
- let text=JSON.stringify({app:'site-log',ver:1,items,prog,shots,plans,projects,vendors,floors,trades,tags,geo,cats,floorsBy,op});
+ let text=JSON.stringify({app:'site-log',ver:1,items,prog,shots,plans,mats,matNames,projects,vendors,floors,trades,tags,geo,cats,floorsBy,tpls,op});
  const locking=$('usepw')?.checked;
  if(locking){const a=$('pw1').value;if(a.length<6||a!==$('pw2').value){say(a.length<6?'密碼至少 6 個字。':'兩次輸入的密碼不一樣。');return}
   say('加密中…');try{text=await seal(text,a)}catch(_){say('此瀏覽器無法加密，備份未產生。');return}}
- const blob=new Blob([text],{type:'text/plain'}),name=`工地日誌備份_${today()}${locking?'_加密':''}.txt`;
+ const blob=new Blob([text],{type:'text/plain'}),name=`工務專案系統備份_${today()}${locking?'_加密':''}.txt`;
  const go_=async()=>{if(await send(blob,name,share))save('lastBackup',today())};
  if(share&&locking){say('');const b=document.createElement('button');b.textContent='加密完成，按此分享';b.style.width='100%';b.onclick=go_;$('msg').before(b);return}
  go_();
@@ -361,8 +364,8 @@ async function restore(file){
   for(const [type,a] of Object.entries(lists()))for(const r of d[type]||[]){const i=a.findIndex(x=>x.uid===r.uid);
    if(i<0){if(type==='items'){r.id=Number(r.id)||0;if(a.some(x=>x.id===r.id))r.id=Math.max(0,...a.map(x=>x.id))+1}r.keep=true;a.push(r);n++}
    else if(r.t>a[i].t){r.id=a[i].id;r.keep=true;a[i]=r;n++}}
-  for(const [a,b] of [[projects,d.projects],[vendors,d.vendors],[floors,d.floors],[trades,d.trades],[tags,d.tags]])for(const v of b||[])if(!a.includes(v))a.push(v);
-  for(const k of d.cats||[])if(/^#[0-9a-f]{6}$/i.test(k.c)&&!cats.some(a=>a.n===k.n))cats.push({n:k.n,c:k.c});save('cats',cats);Object.assign(geo,d.geo||{});for(const [k,a] of Object.entries(d.floorsBy||{})){const o=own(k);for(const v of a)if(!o.includes(v))o.push(v)}save('geo',geo);keepLists();items.sort((a,b)=>b.id-a.id);migrate();persist();note=`匯入完成，新增或更新 ${n} 筆。`}
+  for(const [a,b] of [[projects,d.projects],[vendors,d.vendors],[floors,d.floors],[trades,d.trades],[tags,d.tags],[matNames,d.matNames]])for(const v of b||[])if(!a.includes(v))a.push(v);
+  for(const k of d.cats||[])if(/^#[0-9a-f]{6}$/i.test(k.c)&&!cats.some(a=>a.n===k.n))cats.push({n:k.n,c:k.c});save('cats',cats);getT();for(const t of d.tpls||[])if(t.fields&&!tpls.some(x=>x.id===t.id))tpls.push(t);save('tpls',tpls);Object.assign(geo,d.geo||{});for(const [k,a] of Object.entries(d.floorsBy||{})){const o=own(k);for(const v of a)if(!o.includes(v))o.push(v)}save('geo',geo);keepLists();items.sort((a,b)=>b.id-a.id);migrate();persist();note=`匯入完成，新增或更新 ${n} 筆。`}
  catch(_){note='這不是本系統的備份檔，資料沒有變動。'}
  exportView();
 }
@@ -378,7 +381,7 @@ function logView(){
  if(rep)return repView();
  if(pe!==null){formView('prog',prog[pe]);return}
  const all=records(),shown=all.filter(r=>calD?r.date===calD:r.date.startsWith(calM)),ds=[...new Set(shown.map(r=>r.date))].sort().reverse();
- m.innerHTML=`<div class="top"><h1>工作日誌</h1><button class="pri" data-pg="new">＋ 進度</button></div><label class="mini" style="margin-bottom:8px">批次匯入照片（每次 30 張）<input type="file" accept="image/*" multiple id="batch" hidden></label><button data-go="find" style="width:100%;margin-bottom:8px">🔍 搜尋照片</button><div class="two"><select id="g_filter" aria-label="篩選專案"><option value="">全部專案</option>${opts(projects,pfilter)}</select><button data-pg="copy">複製昨天</button></div>${calendar(all)}<button data-pg="month" aria-pressed="${!calD}" style="margin-top:8px">顯示整月</button><p id="msg" class="sub" role="status">${esc(note)}</p>`+(ds.map(d=>`<h3>${d}</h3>`+shown.filter(r=>r.date===d).map(r=>`<button class="row" style="border-left:6px solid ${colorOf(catName(r))}" ${r.def?`data-def="${r.def}"`:r.i===undefined?'':`data-pg="${r.i}"`}>${r.photo?`<span class="ph" data-g="${r.def?'items':'prog'}:${r.uid}" style="background-image:url(${r.photo})">${badge(r)}</span>`:''}<span class="t"><b><span style="color:${colorOf(catName(r))}">● ${esc(catName(r))}</span>　${esc(r.text||'（無說明）')}</b><span class="sub">${esc([r.proj,r.floor,r.trade,r.vendor,r.status].filter(Boolean).join('　'))}${r.memo?'<br>':''}</span><span class="sub">${esc(r.memo||'')}</span></span></button>`).join('')).join('')||'<p class="sub">這段期間沒有紀錄。</p>');
+ m.innerHTML=`<div class="top"><h1>工作日誌</h1><button class="pri" data-pg="new">＋ 進度</button></div><label class="mini" style="margin-bottom:8px">批次匯入照片（每次 30 張）<input type="file" accept="image/*" multiple id="batch" hidden></label><button data-go="find" style="width:100%;margin-bottom:8px">🔍 搜尋照片</button><div class="two"><select id="g_filter" aria-label="篩選專案"><option value="">全部專案</option>${opts(projects,pfilter)}</select><button data-pg="copy">複製昨天</button><button data-go="mat">＋ 材料</button></div>${calendar(all)}<button data-pg="month" aria-pressed="${!calD}" style="margin-top:8px">顯示整月</button><p id="msg" class="sub" role="status">${esc(note)}</p>`+(ds.map(d=>`<h3>${d}</h3>`+shown.filter(r=>r.date===d).map(r=>`<button class="row" style="border-left:6px solid ${colorOf(catName(r))}" ${r.def?`data-def="${r.def}"`:r.i===undefined?'':`data-pg="${r.i}"`}>${r.photo?`<span class="ph" data-g="${r.def?'items':'prog'}:${r.uid}" style="background-image:url(${r.photo})">${badge(r)}</span>`:''}<span class="t"><b><span style="color:${colorOf(catName(r))}">● ${esc(catName(r))}</span>　${esc(r.text||'（無說明）')}</b><span class="sub">${esc([r.proj,r.floor,r.trade,r.vendor,r.status].filter(Boolean).join('　'))}${r.memo?'<br>':''}</span><span class="sub">${esc(r.memo||'')}</span></span></button>`).join('')).join('')||'<p class="sub">這段期間沒有紀錄。</p>');
  note='';
 }
 function copyYesterday(){
@@ -464,13 +467,13 @@ function itemView(){
  <h1>${esc(i.text)}</h1><p class="sub">${esc([i.proj,i.floor,i.trade,i.vendor].filter(Boolean).join('　'))}<br>發現日 ${i.date}${i.due?'　期限 '+i.due:''}</p><p>${esc(i.memo||'')}</p>
  <button class="pri" data-a="done" style="width:100%">${i.done?'改回待處理':'標記為已結案'}</button>`;
 }
-const LISTS={f:['樓層',()=>own(planProj)],t:['工種',()=>trades],v:['協力廠商',()=>vendors],p:['專案',()=>projects],g:['照片標籤',()=>tags]};
+const LISTS={f:['樓層',()=>own(planProj)],t:['工種',()=>trades],v:['協力廠商',()=>vendors],p:['專案',()=>projects],g:['照片標籤',()=>tags],m:['材料名稱／單位',()=>matNames]};
 const listHTML=k=>{const [t,get]=LISTS[k],a=get();return `<h3>${t}（${a.length}）</h3>${a.map((v,i)=>`<div class="li form"><input type="text" data-ren="${k}:${i}" aria-label="${t}名稱" value="${esc(v)}"><button data-mv="${k}:${i}:-1" aria-label="上移" ${i?'':'disabled'}>↑</button><button data-mv="${k}:${i}:1" aria-label="下移" ${i<a.length-1?'':'disabled'}>↓</button><button data-rm="${k}:${i}">刪除</button></div>`).join('')}<div class="two form"><input type="text" id="add_${k}" aria-label="新增${t}" placeholder="新增${t}"><button data-add="${k}" style="flex:none">新增</button></div>`};
-function moreView(){m.innerHTML='<h1>更多</h1>'+['t','g','v','p'].map(listHTML).join('')+catHTML()+geoHTML()}
-function keepLists(){save('floors',floors);save('trades',trades);save('vendors',vendors);save('projects',projects);save('tags',tags);keepFloors();if(!projects.includes(cam.project))cam.project=projects[0]}
+
+function keepLists(){save('floors',floors);save('trades',trades);save('vendors',vendors);save('projects',projects);save('tags',tags);save('matNames',matNames);keepFloors();if(!projects.includes(cam.project))cam.project=projects[0]}
 const refresh=()=>{keepLists();const y=scrollY;view==='cam'?camView():view==='plan'?planView():moreView();scrollTo(0,y)};
 document.addEventListener('change',async e=>{const t=e.target;
- if(t.dataset.ren){const [k,i]=t.dataset.ren.split(':'),a=LISTS[k][1](),v=t.value.trim();const was=a[+i];if(v&&!a.includes(v)){a[+i]=v;if(k==='f')plans.filter(x=>x.proj===planProj&&x.floor===was).forEach(x=>x.floor=v);if(k==='p'){plans.filter(x=>x.proj===was).forEach(x=>x.proj=v);if(floorsBy[was]){floorsBy[v]=floorsBy[was];delete floorsBy[was]}if(geo[was]){geo[v]=geo[was];delete geo[was];save('geo',geo)}}persist()}t.value=a[+i];keepLists();if(view==='plan')planView()}
+ if(t.dataset.ren){const [k,i]=t.dataset.ren.split(':'),a=LISTS[k][1](),v=t.value.trim();const was=a[+i];if(v&&!a.includes(v)){a[+i]=v;if(k==='m')mats.filter(x=>x.name===was).forEach(x=>x.name=v);if(k==='f')plans.filter(x=>x.proj===planProj&&x.floor===was).forEach(x=>x.floor=v);if(k==='p'){plans.filter(x=>x.proj===was).forEach(x=>x.proj=v);if(floorsBy[was]){floorsBy[v]=floorsBy[was];delete floorsBy[was]}if(geo[was]){geo[v]=geo[was];delete geo[was];save('geo',geo)}}persist()}t.value=a[+i];keepLists();if(view==='plan')planView()}
  else if(t.classList.contains('addpic')){const box=$('thumbs'),mine=ed;
   for(const f of [...t.files]){try{const u=await shrink(f);if(ed===mine&&box.isConnected){ed.photos.push(u);box.innerHTML=thumbs()}}catch(_){const x=$('err')||$('gerr');if(x)x.textContent='有照片無法讀取。'}}t.value=''}});
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
@@ -495,7 +498,7 @@ const catHTML=()=>`<h3>紀錄分類與顏色</h3><p class="sub"><span style="col
 document.addEventListener('change',e=>{const d=e.target.dataset,v=e.target.value;
  if(d.lf){lf[d.lf]=v;sel.clear();render()}
  else if(d.cc!==undefined){cats[+d.cc].c=v;save('cats',cats)}
- else if(e.target.id==='tpl'){op.tpl=v;op.per=TPL[v][1];save('pdfop',op);pdfView()}});
+ else if(e.target.id==='tpl'){applyT(v);pdfView()}});
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
  if(d.ca){const n=$('nn').value.trim();if(!n||['進度','缺失','工作進度'].includes(n)||cats.some(k=>k.n===n))return;cats.push({n,c:$('nc').value});save('cats',cats);moreView()}
  else if(d.cr!==undefined){cats.splice(+d.cr,1);save('cats',cats);moreView()}});
@@ -617,7 +620,7 @@ const fl=p=>floorsBy[p]||floors;
 const own=p=>floorsBy[p]||(floorsBy[p]=[...floors]);
 const allFloors=p=>p?fl(p):[...new Set([...floors,...Object.values(floorsBy).flat()])];
 function planView(){if(!projects.includes(planProj))planProj=cam.project;
- m.innerHTML=`<h1>樓層平面圖</h1><label for="pp">案場</label><select id="pp" style="width:100%;min-height:44px">${opts(projects,planProj)}</select>${listHTML('f')}<p class="sub">樓層清單與平面圖只屬於這個案場。點圖片可全畫面查看。</p>`+own(planProj).map(f=>{const p=planOf(f,planProj);return `<h3>${esc(f)}</h3>${p?`<img src="${p.photo}" alt="${esc(f)} 平面圖" style="width:100%;margin-bottom:6px">`:''}${planPick(f,p?'更換平面圖':'上傳平面圖')}`}).join('')}
+ m.innerHTML=`<h1>樓層平面圖</h1><label for="pp">案場</label><select id="pp" style="width:100%;min-height:44px">${opts(projects,planProj)}</select><button data-md="f" style="width:100%;margin-top:6px">編輯樓層（新增、移除、排序）</button><p class="sub">樓層清單與平面圖只屬於這個案場。點圖片可全畫面查看。</p>`+own(planProj).map(f=>{const p=planOf(f,planProj);return `<h3>${esc(f)}</h3>${p?`<img src="${p.photo}" alt="${esc(f)} 平面圖" style="width:100%;margin-bottom:6px">`:''}${planPick(f,p?'更換平面圖':'上傳平面圖')}`}).join('')}
 document.addEventListener('change',e=>{const t=e.target;
  if(t.id==='pp'){planProj=t.value;planView()}
  else if(t.id==='proj'&&$('floor')){ed.proj=t.value;const f=$('floor').value;$('floor').innerHTML='<option value="">未指定</option>'+withCur(fl(t.value),f);$('thumbs').innerHTML=thumbs()}
@@ -639,10 +642,10 @@ function setProj(v){
  for(const o of [lf,ex,q])if(o.floor&&!allFloors(v).includes(o.floor))o.floor='';
 }
 for(const ev of ['input','change'])document.addEventListener(ev,e=>{const t=e.target,d=t.dataset||{};
- if(t.id==='g_filter'||t.id==='xp'||t.id==='cp'||t.id==='pp'||d.lf==='proj'||d.ex==='proj'||d.q==='proj'||(t.id==='proj'&&!ed.old))setProj(t.value)},true);
+ if(t.id==='g_filter'||t.id==='xp'||t.id==='mp'||t.id==='cp'||t.id==='pp'||d.lf==='proj'||d.ex==='proj'||d.q==='proj'||(t.id==='proj'&&!ed.old))setProj(t.value)},true);
 document.addEventListener('change',e=>{const r=e.target.dataset?.ren;if(!r||!r.startsWith('p:'))return;
  const was=projects[+r.slice(2)],v=e.target.value.trim();if(!v||projects.includes(v))return;
- for(const x of [...items,...prog])if(x.proj===was)x.proj=v;
+ for(const x of [...items,...prog,...mats])if(x.proj===was)x.proj=v;
  for(const o of [lf,ex,q])if(o.proj===was)o.proj=v;
  if(pfilter===was){pfilter=v;save('curProj',v)}
  if(cam.project===was)cam.project=v;if(planProj===was)planProj=v;
@@ -658,6 +661,89 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  if(d.go==='export')rep=null;
  if(!d.rep)return;const t=today();
  rep={from:d.rep==='day'?t:d.rep==='week'?shift(t,-((new Date(t+'T00:00:00Z').getUTCDay()+6)%7)):t.slice(0,8)+'01',to:t};pe=null;go('log')});
+/* ---------- 浮動視窗、可收合的更多、自定義版型 ---------- */
+let md_=null;const opened=new Set();
+const allF=()=>Object.fromEntries(fields.map(([k])=>[k,true]));
+const defTpls=()=>[['vendor','協助改善事項',2],['floor','樓層缺失表',2],['trade','工種缺失表',2],['all','全案缺失總表',4]].map(([id,name,per])=>({id,name,group:id,per,fields:allF()}));
+let tpls=load('tpls',null);
+const getT=()=>{tpls=tpls||defTpls();return tpls.find(t=>t.id===op.tpl)||tpls[0]};
+function applyT(id){getT();const t=tpls.find(x=>x.id===id);if(!t)return;op.tpl=t.id;op.per=t.per;Object.assign(op,t.fields);save('pdfop',op)}
+function tplHTML(){const t=getT(),sel_=(id,a,v)=>`<select id="${id}" style="width:100%;min-height:44px">${a.map(([k,n])=>`<option value="${k}" ${k==v?'selected':''}>${n}</option>`).join('')}</select>`;
+ return `<h3>編輯版型</h3><div class="form"><label for="mt_name">版型名稱（也是 PDF 標題）</label><input type="text" id="mt_name" value="${esc(t.name)}"><label for="mt_group">分組方式</label>${sel_('mt_group',[['vendor','依協力廠'],['floor','依樓層'],['trade','依工種'],['all','全部一起']],t.group)}<label for="mt_per">每頁筆數</label>${sel_('mt_per',[[1,'1 筆'],[2,'2 筆'],[4,'4 筆']],t.per)}</div><div class="chk">${fields.map(([k,n])=>`<label><input type="checkbox" data-mf="${k}" ${t.fields[k]?'checked':''}> ${n}</label>`).join('')}</div>
+ <button class="pri" data-ts="save" style="width:100%">儲存變更</button><button data-ts="new" style="width:100%;margin-top:6px">另存為新版型</button><button data-ts="del" style="width:100%;margin-top:6px" ${tpls.length>1?'':'disabled'}>刪除這個版型</button>`}
+const mdBody=()=>md_==='tpl'?tplHTML():md_==='cat'?catHTML():md_==='geo'?geoHTML():listHTML(md_);
+function paintModal(){const b=$('mdb');if(b&&md_){const y=b.scrollTop;b.innerHTML=mdBody();b.scrollTop=y}}
+function openModal(k){closeModal(false);md_=k;const d=document.createElement('div');d.id='md';d.innerHTML='<div class="sheet" role="dialog" aria-modal="true" aria-label="編輯自定義項目"><div class="bar1" style="justify-content:flex-end"><button data-mdx="1">完成</button></div><div id="mdb"></div></div>';document.body.append(d);paintModal()}
+function closeModal(redraw=true){const d=$('md');if(!d)return;d.remove();md_=null;if(!redraw)return;keepLists();({mat:matView,cam:camView,plan:planView,more:moreView,pdf:pdfView}[view]||render)()}
+const GROUPS=[['m','材料名稱／單位',()=>matNames],['t','工種',()=>trades],['g','照片標籤',()=>tags],['v','協力廠商',()=>vendors],['p','專案',()=>projects],['cat','紀錄分類與顏色',()=>cats.map(k=>k.n)],['geo','專案地點（GPS）',()=>projects.filter(p=>geo[p])],['tpl','PDF 版型',()=>(getT(),tpls.map(t=>t.name))]];
+function moreView(){m.innerHTML='<h1>更多</h1><p class="sub">工務專案系統 v5.0</p>'+GROUPS.map(([k,t,a])=>`<details data-grp="${k}" ${opened.has(k)?'open':''}><summary>${t}（${a().length}）</summary><p class="sub">${esc(a().join('、')||'尚未設定')}</p><button data-md="${k}" style="width:100%">編輯</button></details>`).join('')}
+document.addEventListener('toggle',e=>{const k=e.target.dataset?.grp;if(k)e.target.open?opened.add(k):opened.delete(k)},true);
+document.addEventListener('change',e=>{if(e.target.closest('#md')&&e.target.dataset.ren)paintModal()});
+document.addEventListener('click',e=>{if(e.target.id==='md')return closeModal();const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.md){if(d.md==='tpl')getT();openModal(d.md)}
+ else if(d.mdx)closeModal();
+ else if(d.ts){const t=getT(),name=$('mt_name').value.trim()||t.name,n={id:d.ts==='new'?uid():t.id,name,group:$('mt_group').value,per:+$('mt_per').value,fields:Object.fromEntries([...document.querySelectorAll('[data-mf]')].map(x=>[x.dataset.mf,x.checked]))};
+  if(d.ts==='del')tpls.splice(tpls.indexOf(t),1);else if(d.ts==='new'){if(tpls.some(x=>x.name===name))n.name=name+'（副本）';tpls.push(n)}else tpls[tpls.indexOf(t)]=n;
+  save('tpls',tpls);applyT(d.ts==='del'?tpls[0].id:n.id);closeModal()}
+ else if(b.closest('#md'))paintModal()});
+/* ---------- 材料進出紀錄與報表 ---------- */
+let mats=[],matNames=load('matNames',['水泥／包','磁磚／箱','矽酸鈣板／片']),mt={date:'',edit:null,from:'',to:'',pages:null},mphoto='';
+const MT=['進場','追加','使用','退場','更換','盤點調整'];
+const delta=r=>r.type==='進場'||r.type==='追加'||r.type==='盤點調整'?r.qty:r.type==='更換'?0:-r.qty;
+const num=n=>+(+n).toFixed(2);
+const mine=()=>mats.filter(r=>!pfilter||r.proj===pfilter);
+function summary(from,to){const o=new Map();
+ for(const r of mine()){if(r.date>to)continue;const k=r.proj+'\n'+r.name;if(!o.has(k))o.set(k,{proj:r.proj,name:r.name,start:0,end:0,...Object.fromEntries(MT.map(t=>[t,0]))});const s=o.get(k);if(r.date<from)s.start+=delta(r);else s[r.type]+=r.qty;s.end+=delta(r)}
+ return [...o.values()]}
+function matView(){
+ mt.date=mt.date||today();
+ if(mt.edit){const old=mats.find(r=>r.uid===mt.edit),r=old||{date:mt.date,proj:pfilter||cam.project,name:matNames[0],type:'進場',qty:'',vendor:'',note:''};
+  const sel_=(id,t,a,v)=>`<label for="${id}">${t}</label><select id="${id}">${withCur(a,v)}</select>`;
+  m.innerHTML=`<div class="top"><h1>${old?'編輯材料':'新增材料'}</h1><button data-mt="cancel">取消</button></div><div class="form">
+  <label for="m_date">日期</label><input type="date" id="m_date" value="${r.date}">${sel_('m_proj','案場',projects,r.proj)}${sel_('m_name','材料／單位',matNames,r.name)}<button data-md="m" style="margin-top:6px;width:100%">編輯材料名稱</button>
+  ${sel_('m_type','類型',MT,r.type)}<label for="m_qty">數量</label><input type="text" inputmode="decimal" id="m_qty" value="${r.qty}">
+  <label for="m_vendor">廠商</label><select id="m_vendor"><option value="">未指定</option>${withCur(vendors,r.vendor)}</select><label for="m_note">備註</label><textarea id="m_note" rows="2">${esc(r.note||'')}</textarea>
+  <label class="mini" style="margin-top:8px">${mphoto?'已附照片，可更換':'拍送貨單／現場（選填）'}<input type="file" accept="image/*" id="m_photo" hidden></label></div>
+  <button class="pri" data-mt="save" style="width:100%;margin-top:10px">儲存</button>${old?'<button data-mt="del" style="width:100%;margin-top:6px">刪除</button>':''}<p id="merr" class="urg" role="alert"></p>`;return}
+ const list=mine().filter(r=>r.date===mt.date),sum=summary(mt.date,mt.date);
+ mt.from=mt.from||mt.date.slice(0,8)+'01';mt.to=mt.to||mt.date;
+ m.innerHTML=`<div class="top"><button data-go="log">返回</button><h1>材料紀錄</h1><button class="pri" data-mt="new">＋ 新增</button></div>
+ <div class="two form"><select id="mp" aria-label="案場"><option value="">全部案場</option>${opts(projects,pfilter)}</select><input type="date" id="m_day" aria-label="查看日期" value="${mt.date}"></div>
+ <h3>當日摘要</h3><div style="overflow-x:auto"><table><tr><th>材料</th><th>昨存</th>${MT.slice(0,5).map(t=>`<th>${t}</th>`).join('')}<th>在場</th></tr>${sum.map(s=>`<tr><td>${esc(s.name)}${pfilter?'':'<br><small>'+esc(s.proj)+'</small>'}</td><td>${num(s.start)}</td>${MT.slice(0,5).map(t=>`<td>${s[t]?num(s[t]):'–'}</td>`).join('')}<td><b class="${s.end<0?'urg':''}">${num(s.end)}</b></td></tr>`).join('')}</table></div>
+ <h3>當日紀錄</h3>${list.map(r=>`<button class="row" data-mt="e:${r.uid}">${r.photos?.[0]?`<span class="ph" style="background-image:url(${r.photos[0]})"></span>`:''}<span class="t"><b>${esc(r.type)}　${esc(r.name)}　${r.qty}</b><span class="sub">${esc([r.proj,r.vendor,r.note].filter(Boolean).join('　'))}</span></span></button>`).join('')||'<p class="sub">這天沒有材料紀錄。</p>'}
+ <h3>報表</h3><div class="two form"><input type="date" id="m_from" aria-label="報表開始日期" value="${mt.from}"><input type="date" id="m_to" aria-label="報表結束日期" value="${mt.to}"></div>${matTables()}<div class="two" style="margin-top:6px"><button class="pri" data-mt="pdf">下載 PDF</button><button data-mt="csv">下載 Excel 用 CSV</button></div><p id="msg" class="sub" role="status"></p>`;
+}
+const repRows=()=>{const {from,to}=mt,sum=summary(from,to),det=mine().filter(r=>r.date>=from&&r.date<=to).sort((a,b)=>a.date.localeCompare(b.date));
+ return{sum:[['案場','材料／單位','期初',...MT,'期末'],...sum.map(s=>[s.proj,s.name,num(s.start),...MT.map(t=>num(s[t])),num(s.end)])],det:[['日期','案場','材料／單位','類型','數量','廠商','備註'],...det.map(r=>[r.date,r.proj,r.name,r.type,r.qty,r.vendor,r.note||''])]}};
+const matTables=()=>{const {sum,det}=repRows(),tb=rows=>`<div style="overflow-x:auto"><table>${rows.map((r,i)=>`<tr>${r.map(v=>i?`<td>${esc(String(v))}</td>`:`<th>${esc(String(v))}</th>`).join('')}</tr>`).join('')}</table></div>`;
+ return det.length>1?`<p class="sub"><b>明細列表（${det.length-1} 筆）</b></p>${tb(det)}<p class="sub"><b>期間彙總</b></p>${tb(sum)}`:'<p class="sub">這段期間沒有材料紀錄。</p>'};
+const repName=()=>safeName(`${pfilter||'全部案場'}_材料_${span([mt.from,mt.to])}`);
+function csv(){const {sum,det}=repRows(),cell=v=>{let t=String(v);if(typeof v==='string'&&/^[=+\-@]/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
+ send(new Blob(['\ufeff'+[['彙總'],...sum,[],['明細'],...det].map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv'}),repName()+'.csv',false)}
+async function matPdf(){const {sum,det}=repRows(),pages=[];let c,x,y;
+ try{await document.fonts.load('700 24px "Noto Sans TC"',JSON.stringify([sum,det]))}catch(_){}
+ const font=(s,b)=>x.font=`${b?700:400} ${s}px "Noto Sans TC",sans-serif`;
+ const newPage=()=>{if(c)pages.push(c.toDataURL('image/jpeg',.9));c=document.createElement('canvas');c.width=1754;c.height=1240;x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,1754,1240);x.fillStyle='#111';x.textBaseline='top';font(34,1);x.fillText(`${pfilter||'全部案場'}　材料進出報表　${mt.from} ~ ${mt.to}`,50,40);y=110};
+ const table=(title,rows,widths)=>{const draw=(r,head)=>{font(20,head);const cells=r.map((v,i)=>wrap(x,String(v),widths[i]-12,3)),h=Math.max(...cells.map(a=>a.length))*27+12;
+   if(y+h>1190){newPage();if(!head)draw(rows[0],1);font(20,head)}let X=50;cells.forEach((a,i)=>{x.strokeStyle='#999';x.strokeRect(X,y,widths[i],h);a.forEach((t,n)=>x.fillText(t,X+6,y+6+n*27));X+=widths[i]});y+=h};
+  if(y>1080)newPage();font(26,1);x.fillText(title,50,y);y+=40;rows.forEach((r,i)=>draw(r,!i));y+=30};
+ newPage();table('彙總',sum,[260,300,110,110,110,110,110,110,200,130]);table('明細',det,[180,220,280,140,120,220,490]);pages.push(c.toDataURL('image/jpeg',.9));
+ const pdf=new jspdf.jsPDF({unit:'mm',format:'a4',orientation:'landscape'});pages.forEach((u,i)=>{if(i)pdf.addPage();pdf.addImage(u,'JPEG',0,0,297,210)});send(pdf.output('blob'),repName()+'.pdf',false)}
+document.addEventListener('change',async e=>{const t=e.target;
+ if(t.id==='mp')matView();else if(t.id==='m_day'&&t.value){mt.date=t.value;matView()}else if(t.id==='m_from'&&t.value){mt.from=t.value;matView()}else if(t.id==='m_to'&&t.value){mt.to=t.value;matView()}
+ else if(t.id==='m_photo'&&t.files[0]){try{mphoto=await shrink(t.files[0],1280);t.parentNode.firstChild.textContent='已附照片，可更換'}catch(_){$('merr').textContent='照片無法讀取。'}}});
+let arm=false;
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.go==='mat'){mt.edit=null;mt.date=calD||today();mt.from=mt.to='';matView();return}
+ const a=d.mt;if(!a)return;
+ if(a==='pdf')return matPdf();if(a==='csv')return csv();
+ if(a==='new'){mt.edit='new';mphoto=''}else if(a.startsWith('e:')){mt.edit=a.slice(2);mphoto=mats.find(r=>r.uid===mt.edit)?.photos?.[0]||''}
+ else if(a==='cancel')mt.edit=null;
+ else if(a==='del'){if(!arm){arm=true;b.textContent='再按一次確認刪除';return}mats.splice(mats.findIndex(r=>r.uid===mt.edit),1);mt.edit=null}
+ else if(a==='save'){const g=k=>$('m_'+k).value.trim(),type=g('type'),qty=Number(g('qty'));
+  if(!g('date')||!g('name')||!g('qty')||!Number.isFinite(qty)||(type==='盤點調整'?!qty:qty<=0)){$('merr').textContent='請填日期、材料和數量（大於 0；盤點調整可填負數）。';return}
+  const r={uid:mt.edit==='new'?uid():mt.edit,date:g('date'),proj:g('proj'),name:g('name'),type,qty,vendor:g('vendor'),note:g('note'),photos:mphoto?[mphoto]:[]},i=mats.findIndex(x=>x.uid===r.uid);i<0?mats.push(r):mats[i]=r;mt.date=r.date;mt.from=mt.to='';mt.edit=null}
+ arm=false;matView();scrollTo(0,0)});
 setProj(load('curProj',''));
 boot();
 </script></body></html>
