@@ -68,6 +68,7 @@ button,.mini,summary{min-height:50px}input[type=text],select,textarea,.form inpu
 .cal{gap:5px}.cal button{min-height:64px;font-size:20px}.cal span{font-size:18px}.cal em i{width:9px;height:9px;border-radius:5px}
 table{font-size:19px}th,td{padding:10px 12px}.opt button,.tg button,.tg select{font-size:18px}#md .sheet{max-width:640px}}
 .row{position:relative;touch-action:pan-y}.row .del{position:absolute;right:0;top:0;bottom:0;width:88px;display:grid;place-items:center;background:#b3261e;color:#fff;font-weight:700}#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:45;display:flex;gap:12px;align-items:center;background:var(--ink);color:var(--bg);padding:8px 12px;border-radius:10px;white-space:nowrap}#toast button{color:var(--ink)}.pm textarea{width:100%}
+#dlg{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.5);display:grid;place-items:center;padding:20px}#dlg>div{background:var(--card);border-radius:14px;padding:18px;width:100%;max-width:360px;text-align:center}
 </style></head><body>
 <main id="m"></main>
 <nav id="n"></nav>
@@ -115,13 +116,13 @@ const keepFloors=()=>{try{localStorage.setItem('floors',JSON.stringify(floors));
 const $=i=>document.getElementById(i);
 function camView(){
  const pickf=(t,c,cls='shot')=>`<label class="${cls}">${t}<input type="file" accept="image/*" ${c} class="camfile" hidden></label>`;
- if(!img){m.innerHTML='<h1 style="margin-bottom:12px">拍照標示</h1>'+pickf('📷 開啟相機','capture="environment"')+'<div style="height:8px"></div>'+pickf('從相簿選照片（可複選，最多 10 張）','multiple')+(bt.list.length?`<button data-go="bt" style="width:100%;margin-top:8px">回到未完成的批次（${bt.list.length} 張）</button>`:'');return}
+ if(!img){m.innerHTML='<div class="top"><h1>拍照標示</h1><button data-go="log">取消</button></div>'+pickf('📷 開啟相機','capture="environment"')+'<div style="height:8px"></div>'+pickf('從相簿選照片（可複選，最多 10 張）','multiple')+(bt.list.length?`<button data-go="bt" style="width:100%;margin-top:8px">回到未完成的批次（${bt.list.length} 張）</button>`:'');return}
  if(cam.floorEdit){planProj=cam.project;m.innerHTML=`<div class="ed" style="overflow:auto"><button class="pri" data-e="floorsDone">完成</button>${listHTML('f')}</div>`;return}
  keepFloors();
  const top=document.querySelector('.ed.cam')?.scrollTop||0,s=cam.shapes[hi],color=s?s.c:cam.color,size=s?s.s:cam.size,plan=planOf(cam.floor);
- m.innerHTML=`<div class="ed cam"><div class="bar1">${pickf('重拍','capture="environment"','mini')}<button data-tab="photo" aria-pressed="${tab==='photo'}">照片</button><button data-tab="plan" aria-pressed="${tab==='plan'}">平面圖</button><button class="pri" data-e="keep">儲存</button></div>
+ m.innerHTML=`<div class="ed cam"><div class="bar1"><button data-cx="editor">取消</button>${pickf('重拍','capture="environment"','mini')}<button data-tab="photo" aria-pressed="${tab==='photo'}">照片</button><button data-tab="plan" aria-pressed="${tab==='plan'}">平面圖</button><button class="pri" data-e="keep">儲存</button></div>
  <div class="pane" id="p_photo" ${tab==='photo'?'':'hidden'}><div class="stage" id="st"><canvas id="cv"></canvas></div>
- <div class="tools"><div class="opt"><button data-o="base">${cam.onPlan?'移除平面圖':'加入平面圖'}</button>${cam.onPlan?'<label class="mini">加照片<input type="file" accept="image/*" multiple id="ovfile" hidden></label><button data-o="ccw" aria-label="向左旋轉">⟲</button><button data-o="cw" aria-label="向右旋轉">⟳</button>':''}</div><p id="cmsg" class="urg" role="status" style="margin:0"></p>${cam.tool==='text'||s&&s.t==='text'?((deg)=>`<label style="margin:0;display:flex;gap:8px;align-items:center">角度<input type="range" data-rot min="-180" max="180" step="5" value="${deg}" style="flex:1"><span id="rotv" style="min-width:48px">${deg}°</span></label>`)(Math.round(Math.atan2(Math.sin((s?s.rot:cam.rot)||0),Math.cos((s?s.rot:cam.rot)||0))*180/Math.PI)):''}${cam.tool==='arrow'||s&&s.t==='arrow'?`<div class="opt">${[[0,'單箭頭 →'],[1,'雙箭頭 ↔']].map(([v,t])=>`<button data-ah="${v}" aria-pressed="${!!(s?s.both:cam.both)===!!v}">${t}</button>`).join('')}</div>`:''}${cam.tool==='text'||s&&s.t==='text'?`<textarea id="tn" rows="2" aria-label="標示文字" placeholder="輸入文字（可換行），點照片放置">${esc(s&&s.t==='text'?s.text:cam.note)}</textarea>`:''}
+ <div class="tools"><div class="opt">${planMark?'':`<button data-o="base">${cam.onPlan?'移除平面圖':'加入平面圖'}</button>`}${cam.onPlan||planMark?'<label class="mini">加照片<input type="file" accept="image/*" multiple id="ovfile" hidden></label><button data-o="ccw" aria-label="向左旋轉">⟲</button><button data-o="cw" aria-label="向右旋轉">⟳</button>':''}</div><p id="cmsg" class="urg" role="status" style="margin:0"></p>${cam.tool==='text'||s&&s.t==='text'?((deg)=>`<label style="margin:0;display:flex;gap:8px;align-items:center">角度<input type="range" data-rot min="-180" max="180" step="5" value="${deg}" style="flex:1"><span id="rotv" style="min-width:48px">${deg}°</span></label>`)(Math.round(Math.atan2(Math.sin((s?s.rot:cam.rot)||0),Math.cos((s?s.rot:cam.rot)||0))*180/Math.PI)):''}${cam.tool==='arrow'||s&&s.t==='arrow'?`<div class="opt">${[[0,'單箭頭 →'],[1,'雙箭頭 ↔']].map(([v,t])=>`<button data-ah="${v}" aria-pressed="${!!(s?s.both:cam.both)===!!v}">${t}</button>`).join('')}</div>`:''}${cam.tool==='text'||s&&s.t==='text'?`<textarea id="tn" rows="2" aria-label="標示文字" placeholder="輸入文字（可換行），點照片放置">${esc(s&&s.t==='text'?s.text:cam.note)}</textarea>`:''}
  <div class="opt">${[['#e53225','紅'],['#ffd60a','黃'],['#1673ff','藍'],['#21a44a','綠'],['#ffffff','白'],['#111111','黑']].map(([v,t])=>`<button class="dot" data-col="${v}" aria-label="${t}色" aria-pressed="${color===v}" style="--c:${v}"></button>`).join('')}${[[2,'小'],[4,'中'],[7,'大']].map(([v,t])=>`<button data-size="${v}" aria-pressed="${size===v}">${t}</button>`).join('')}</div>
  <div class="opt">${[['select','選取'],['text','文字'],['arrow','箭頭'],['circle','圓圈'],['line','直線']].map(([v,t])=>`<button data-tool="${v}" aria-pressed="${cam.tool===v}">${t}</button>`).join('')}<button data-e="undo">復原</button><button data-e="del" ${s?'':'disabled'}>刪除</button><button data-e="fit">全圖</button></div></div></div>
  <div class="pane" id="p_plan" ${tab==='plan'?'':'hidden'}>${plan?`<img src="${plan.photo}" alt="${esc(cam.floor)} 平面圖" style="flex:1;min-height:0;width:100%;object-fit:contain"><p class="sub" style="margin:0;text-align:center">點圖片可放大查看</p>${planPick(cam.floor,'更換平面圖')}`:`<p class="sub">${esc(cam.floor||'這個樓層')} 還沒有平面圖。</p>${planPick(cam.floor,'上傳平面圖')}`}</div>
@@ -262,7 +263,7 @@ async function pdfView(){
  const order=r=>{const k=fl(r.proj).indexOf(r.floor);return k<0?999:k},l=[...pool].sort((a,b)=>order(a)-order(b)||(a.id||0)-(b.id||0));
  const tally=k=>Object.entries(l.reduce((o,i)=>(o[i[k]||'未指定']=(o[i[k]||'未指定']||0)+1,o),{})).map(([n,c])=>`${esc(n)} ${c}`).join('、');
  const pick=(k,t,a)=>`<select data-ex="${k}" aria-label="${t}"><option value="">全部${t}</option>${opts(a,ex[k])}</select>`;
- m.innerHTML=`<div class="top"><button ${useSel?'data-a="back"':'data-go="export"'}>返回</button><h1>匯出 PDF</h1></div>
+ m.innerHTML=`<div class="top"><button ${useSel?'data-a="back"':'data-go="export"'}>取消</button><h1>匯出 PDF</h1></div>
  <h3>資料範圍</h3>${useSel?`<p class="sub">使用已勾選的 ${sel.size} 筆。</p><button data-exall="1">改用分類匯總</button>`:`<div class="two">${pick('proj','案場',projects)}${pick('floor','樓層',allFloors(ex.proj))}</div><div class="two" style="margin-top:6px">${pick('trade','工種',trades)}${pick('vendor','協力廠',vendors)}</div><div class="chk" style="margin-top:6px"><label><input type="checkbox" data-ex="open" ${ex.open?'checked':''}> 只含待處理缺失</label><label><input type="checkbox" data-ex="prog" ${ex.prog?'checked':''}> 加入進度紀錄</label></div>`}
  <p class="sub"><b>合計 ${l.length} 筆</b>${l.length?`<br>樓層：${tally('floor')}<br>工種：${tally('trade')}<br>協力廠：${tally('vendor')}`:''}</p>
  <label for="tpl">版型</label><div class="two"><select id="tpl" style="min-height:44px;flex:3">${tpls.map(t=>`<option value="${esc(t.id)}" ${t.id===T.id?'selected':''}>${esc(t.name)}</option>`).join('')}</select><button data-md="tpl" style="flex:1">編輯版型</button></div>
@@ -354,7 +355,7 @@ async function send(blob,name,share){
 }
 const shareBtn=(attr,t)=>navigator.share?`<button ${attr} style="width:100%;margin-top:8px">${t}</button>`:'';
 /* ---------- 備份 ---------- */
-const backupHTML=()=>{const last=load('lastBackup','');return `<h3>備份與還原</h3><p class="sub">上次備份：${esc(last||'尚未備份')}。建議每天備份一次。</p><label><input type="checkbox" id="usepw"> 設定備份密碼</label><div id="pwbox" class="form" hidden><input type="password" id="pw1" autocomplete="new-password" aria-label="備份密碼" placeholder="密碼（至少 6 字，建議 12 字以上）"><input type="password" id="pw2" autocomplete="new-password" aria-label="再輸入一次密碼" placeholder="再輸入一次"><p class="urg">忘記密碼就無法還原，請另外記下。</p></div>${locked?'<div class="form"><p><b>這個備份檔有密碼</b></p><input type="password" id="pwin" aria-label="輸入備份密碼" placeholder="輸入備份密碼"><button class="pri" data-pw="open" style="width:100%;margin:6px 0">解密並匯入</button></div>':''}<button class="pri" data-bk="down" style="width:100%">下載完整備份</button>${shareBtn('data-bk="share"','分享備份檔')}<label class="mini" style="margin-top:8px">匯入備份檔<input type="file" id="restore" accept=".txt,.json" hidden></label><p id="msg" class="sub" role="status">${esc(note)}</p>`};
+const backupHTML=()=>{const last=load('lastBackup','');return `<h3>備份與還原</h3><p class="sub">上次備份：${esc(last||'尚未備份')}。建議每天備份一次。</p><label><input type="checkbox" id="usepw"> 設定備份密碼</label><div id="pwbox" class="form" hidden><input type="password" id="pw1" autocomplete="new-password" aria-label="備份密碼" placeholder="密碼（至少 6 字，建議 12 字以上）"><input type="password" id="pw2" autocomplete="new-password" aria-label="再輸入一次密碼" placeholder="再輸入一次"><p class="urg">忘記密碼就無法還原，請另外記下。</p></div>${locked?'<div class="form"><p><b>這個備份檔有密碼</b></p><input type="password" id="pwin" aria-label="輸入備份密碼" placeholder="輸入備份密碼"><button class="pri" data-pw="open" style="width:100%;margin:6px 0">解密並匯入</button><button data-pw="cancel" style="width:100%">取消</button></div>':''}<button class="pri" data-bk="down" style="width:100%">下載完整備份</button>${shareBtn('data-bk="share"','分享備份檔')}<label class="mini" style="margin-top:8px">匯入備份檔<input type="file" id="restore" accept=".txt,.json" hidden></label><p id="msg" class="sub" role="status">${esc(note)}</p>`};
 async function backup(share){
  const say=t=>{const x=$('msg');if(x)x.textContent=t};
  let text=JSON.stringify({app:'site-log',ver:1,items,prog,shots,plans,mats,matNames,projects,vendors,floors,trades,tags,geo,cats,floorsBy,tpls,op});
@@ -378,7 +379,7 @@ async function unlock(){const pw=$('pwin').value,say=t=>$('msg').textContent=t;s
  try{const d=locked,out=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(d.iv)},await keyOf(pw,unb64(d.salt)),unb64(d.data)),text=new TextDecoder().decode(out);locked=null;await restore({text:async()=>text})}
  catch(_){say('密碼錯誤或檔案已損壞，資料沒有變動。')}}
 document.addEventListener('change',e=>{if(e.target.id==='usepw')$('pwbox').hidden=!e.target.checked});
-document.addEventListener('click',e=>{if(e.target.closest('[data-pw]'))unlock()});
+document.addEventListener('click',e=>{const p=e.target.closest('[data-pw]');if(!p)return;if(p.dataset.pw==='cancel'){locked=null;exportView()}else unlock()});
 const clean=(v,k)=>{if(k==='photos')return Array.isArray(v)?v.filter(u=>/^data:image\/\w+;base64,[\w+\/=]+$/.test(u)):[];if(k==='photo'||k==='url')return /^data:image\/\w+;base64,[\w+\/=]+$/.test(v)?v:'';return typeof v==='string'?v.replace(/</g,'＜').replace(/>/g,'＞').replace(/"/g,'＂'):v};
 async function restore(file){
  try{const d=JSON.parse(await file.text(),(k,v)=>clean(v,k));if(d.app==='site-log-enc'){locked=d;note='請輸入密碼。';exportView();return}if(d.app!=='site-log')throw 0;let n=0;
@@ -413,7 +414,7 @@ function copyYesterday(){
 }
 /* ---------- 日誌 PDF ---------- */
 async function repView(){
- m.innerHTML=`<div class="top"><button data-go="export">返回</button><h1>日誌 PDF</h1></div><p class="sub">專案：${esc(pfilter||'全部')}</p><div class="two form"><input type="date" id="r_from" aria-label="開始日期" value="${rep.from}"><input type="date" id="r_to" aria-label="結束日期" value="${rep.to}"></div><div id="pv">產生預覽中…</div><p id="msg" class="sub" role="status"></p>`;
+ m.innerHTML=`<div class="top"><button data-go="export">取消</button><h1>日誌 PDF</h1></div><p class="sub">專案：${esc(pfilter||'全部')}</p><div class="two form"><input type="date" id="r_from" aria-label="開始日期" value="${rep.from}"><input type="date" id="r_to" aria-label="結束日期" value="${rep.to}"></div><div id="pv">產生預覽中…</div><p id="msg" class="sub" role="status"></p>`;
  const l=records().filter(r=>r.date>=rep.from&&r.date<=rep.to).sort((a,b)=>a.date.localeCompare(b.date)).flatMap(split4),mine=rep;
  const pages=[],total=Math.ceil(l.length/4);
  for(let p=0;p<total;p++){const c=document.createElement('canvas');c.width=1240;c.height=1754;const x=c.getContext('2d');const f=(s,b)=>x.font=`${b?700:400} ${s}px "Noto Sans TC",sans-serif`;
@@ -485,7 +486,7 @@ function migrate(){shots.forEach(s=>prog.push({uid:s.uid||uid(),date:s.date,proj
 document.addEventListener('change',e=>{if(e.target.id==='kind')document.querySelectorAll('[data-only]').forEach(x=>x.hidden=x.dataset.only!==(e.target.value==='items'?'items':'prog'))});
 function itemView(){
  const i=items.find(x=>x.id===cur);
- m.innerHTML=`<div class="top"><button data-go="${back}">返回</button><b>${no(i.id)}</b><button data-go="edit">編輯</button></div>${pics(i).map((u,k)=>`<img data-g="items:${i.uid}" src="${u}" alt="缺失照片 ${k+1}" style="width:100%;border-radius:8px;margin-bottom:8px">`).join('')||'<p class="sub">沒有照片，按「編輯」可加入。</p>'}
+ m.innerHTML=`<div class="top"><button data-go="${back}">取消</button><b>${no(i.id)}</b><button data-go="edit">編輯</button></div>${pics(i).map((u,k)=>`<img data-g="items:${i.uid}" src="${u}" alt="缺失照片 ${k+1}" style="width:100%;border-radius:8px;margin-bottom:8px">`).join('')||'<p class="sub">沒有照片，按「編輯」可加入。</p>'}
  <h1>${esc(i.text)}</h1><p class="sub">${esc([i.proj,i.floor,i.trade,i.vendor].filter(Boolean).join('　'))}<br>發現日 ${i.date}${i.due?'　期限 '+i.due:''}</p><p>${esc(i.memo||'')}</p>
  <button class="pri" data-a="done" style="width:100%">${i.done?'改回待處理':'標記為已結案'}</button>`;
 }
@@ -540,7 +541,7 @@ function results(){
 }
 function findView(){
  const s=(k,label,a)=>`<select data-q="${k}" aria-label="${label}"><option value="">${label}：全部</option>${opts(a,q[k])}</select>`;
- m.innerHTML=`<div class="top"><h1>搜尋照片</h1><button data-go="log">返回</button></div><div class="form"><input type="text" data-q="kw" aria-label="關鍵字" placeholder="關鍵字" value="${esc(q.kw)}">
+ m.innerHTML=`<div class="top"><h1>搜尋照片</h1><button data-go="log">取消</button></div><div class="form"><input type="text" data-q="kw" aria-label="關鍵字" placeholder="關鍵字" value="${esc(q.kw)}">
  <div class="two">${s('floor','樓層',allFloors(q.proj))}${s('tag','標籤',tags)}</div><div class="two">${s('proj','專案',projects)}<select data-q="kind" aria-label="類型"><option value="">類型：全部</option>${kindOpts(q.kind)}</select></div></div><div id="res"></div>`;
  results();
 }
@@ -576,6 +577,7 @@ function showTab(t){tab=t;for(const k of ['photo','plan']){const p=$('p_'+k);if(
 document.addEventListener('touchstart',e=>{const t=e.target;sw=t.closest&&t.closest('.data')&&!t.closest('textarea,select,input')&&e.touches.length===1?[e.touches[0].clientX,e.touches[0].clientY]:null},{passive:true});
 document.addEventListener('touchend',e=>{if(!sw)return;const dx=e.changedTouches[0].clientX-sw[0],dy=e.changedTouches[0].clientY-sw[1];sw=null;if(Math.abs(dx)>70&&Math.abs(dx)>2*Math.abs(dy))showTab(dx<0?'plan':'photo')},{passive:true});
 async function keep(){
+ if(planMark)return planSave();
  if(bt.edit!==null)return btKeep();
  hi=null;let comp=null;
  if(cam.onPlan||planStash){if(cam.onPlan||await toPlan()){stamp();comp=$('cv').toDataURL('image/jpeg',.85);toPhoto()}}
@@ -588,9 +590,9 @@ async function keep(){
 /* ---------- 全畫面看圖與匯出 ---------- */
 let V=null;const VP=new Map();
 const toBlob=u=>{const [h,d]=u.split(','),a=atob(d),b=new Uint8Array(a.length);for(let i=0;i<a.length;i++)b[i]=a.charCodeAt(i);return new Blob([b],{type:h.slice(5,h.indexOf(';'))})};
-function openView(u,list){list=list&&list.length?list:[u];V={u,list,i:Math.max(0,list.indexOf(u)),s:1,x:0,y:0};const d=document.createElement('div');d.id='vw';d.innerHTML=`<div class="bar1"><button data-v="close">關閉</button><button data-v="down">下載</button></div>${list.length>1?`<div class="bar1" style="margin-top:6px"><button data-v="prev">‹ 上一張</button><span id="vn" style="align-self:center">${V.i+1} / ${list.length}</span><button data-v="next">下一張 ›</button></div>`:''}<div id="vs"><img id="vi" alt="照片全畫面" draggable="false"></div><p id="vmsg" role="status"></p>`;document.body.append(d);$('vi').src=u}
+function openView(u,list){list=list&&list.length?list:[u];V={u,list,i:Math.max(0,list.indexOf(u)),s:1,x:0,y:0};const d=document.createElement('div');d.id='vw';d.innerHTML=`<div class="bar1"><button data-v="close">關閉</button><button data-v="down">下載</button>${view==='plan'&&plans.some(p=>p.photo===u)?'<button class="pri" data-v="mark">標註</button>':''}</div>${list.length>1?`<div class="bar1" style="margin-top:6px"><button data-v="prev">‹ 上一張</button><span id="vn" style="align-self:center">${V.i+1} / ${list.length}</span><button data-v="next">下一張 ›</button></div>`:''}<div id="vs"><img id="vi" alt="照片全畫面" draggable="false"></div><p id="vmsg" role="status"></p>`;document.body.append(d);$('vi').src=u}
 const vdraw=()=>{$('vi').style.transform=`translate(${V.x}px,${V.y}px) scale(${V.s})`};
-document.addEventListener('click',e=>{const t=e.target;if(t.closest('#vw')){const b=t.closest('button');if(!b)return;if(b.dataset.v==='close'){$('vw').remove();V=null;VP.clear()}else if(b.dataset.v==='prev'||b.dataset.v==='next')turn(b.dataset.v==='next'?1:-1);else{const bl=toBlob(V.u);send(bl,photoName(V.u)+(bl.type.includes('png')?'.png':'.jpg'),b.dataset.v==='share')}e.stopPropagation();return}
+document.addEventListener('click',e=>{const t=e.target;if(t.closest('#vw')){const b=t.closest('button');if(!b)return;if(b.dataset.v==='close'){$('vw').remove();V=null;VP.clear()}else if(b.dataset.v==='prev'||b.dataset.v==='next')turn(b.dataset.v==='next'?1:-1);else if(b.dataset.v==='mark')markPlan();else{const bl=toBlob(V.u);send(bl,photoName(V.u)+(bl.type.includes('png')?'.png':'.jpg'),b.dataset.v==='share')}e.stopPropagation();return}
  if(t.closest('button[data-x]'))return;const u=t.tagName==='IMG'?t.src:t.classList.contains('ph')?(t.style.backgroundImage.match(/url\("?([^"]*)"?\)/)||[])[1]:null;
  if(u&&u.startsWith('data:image')){e.preventDefault();e.stopPropagation();openView(u,groupOf(t))}},true);
 document.addEventListener('pointerdown',e=>{if(!V||!e.target.closest('#vs'))return;VP.set(e.pointerId,{x:e.clientX,y:e.clientY});$('vs').setPointerCapture(e.pointerId)});
@@ -624,7 +626,7 @@ const geoHTML=()=>'<h3>專案地點（GPS 歸檔用）</h3>'+projects.map((p,i)=
 document.addEventListener('change',async e=>{const t=e.target,fs=[...(t.files||[])],d=t.dataset;
  if(t.id==='cf'||t.id==='cp'){toPhoto();planStash=null;camView()}
  else if(t.classList.contains('camfile')){stash=planStash=null;cam.onPlan=false;imgs={};tab='photo'}
- else if(t.id==='ovfile'){for(const f of fs.slice(0,6)){try{const im=await pic(await shrink(f,900));if(cam.onPlan)addOv(im)}catch(_){}}t.value='';stamp()}
+ else if(t.id==='ovfile'){for(const f of fs.slice(0,6)){try{const im=await pic(await shrink(f,900));if(cam.onPlan||planMark)addOv(im)}catch(_){}}t.value='';stamp()}
  else if(t.id==='batch'&&fs.length){t.value='';batch(fs)}
  else if(d.at!==undefined){const a=d.at==='cam'?cam.tags:md(+d.at).tags;if(t.value&&!a.includes(t.value))a.push(t.value);t.parentNode.innerHTML=tagChips(a,d.at==='cam'?'data-tg':`data-pi="${d.at}" data-tg`)}
  else if(d.geo!==undefined){const v=t.value.split(/[,，\s]+/).filter(Boolean).map(Number),p=projects[+d.geo];if(v.length===2&&Math.abs(v[0])<=90&&Math.abs(v[1])<=180)geo[p]=v;else delete geo[p];t.value=geo[p]?geo[p].join(', '):'';save('geo',geo)}
@@ -698,13 +700,13 @@ function tplHTML(){const t=getT(),sel_=(id,a,v)=>`<select id="${id}" style="widt
  <button class="pri" data-ts="save" style="width:100%">儲存變更</button><button data-ts="new" style="width:100%;margin-top:6px">另存為新版型</button><button data-ts="del" style="width:100%;margin-top:6px" ${tpls.length>1?'':'disabled'}>刪除這個版型</button>`}
 const mdBody=()=>md_==='tpl'?tplHTML():md_==='cat'?catHTML():md_==='geo'?geoHTML():listHTML(md_);
 function paintModal(){const b=$('mdb');if(b&&md_){const y=b.scrollTop;b.innerHTML=mdBody();b.scrollTop=y}}
-function openModal(k){closeModal(false);md_=k;const d=document.createElement('div');d.id='md';d.innerHTML='<div class="sheet" role="dialog" aria-modal="true" aria-label="編輯自定義項目"><div class="bar1" style="justify-content:flex-end"><button data-mdx="1">完成</button></div><div id="mdb"></div></div>';document.body.append(d);paintModal()}
+function openModal(k){closeModal(false);md_=k;mdSnap=snapshot();const d=document.createElement('div');d.id='md';d.innerHTML='<div class="sheet" role="dialog" aria-modal="true" aria-label="編輯自定義項目"><div class="bar1"><button data-mdc="1">取消</button><button class="pri" data-mdx="1">完成</button></div><div id="mdb"></div></div>';document.body.append(d);paintModal()}
 function closeModal(redraw=true){const d=$('md');if(!d)return;d.remove();md_=null;if(!redraw)return;keepLists();({mat:matView,cam:camView,plan:planView,more:moreView,pdf:pdfView}[view]||render)()}
 const GROUPS=[['m','材料名稱／單位',()=>matNames],['t','工種',()=>trades],['g','照片標籤',()=>tags],['v','協力廠商',()=>vendors],['p','專案',()=>projects],['cat','紀錄分類與顏色',()=>cats.map(k=>k.n)],['geo','專案地點（GPS）',()=>projects.filter(p=>geo[p])],['tpl','PDF 版型',()=>(getT(),tpls.map(t=>t.name))]];
 function moreView(){m.innerHTML='<h1>更多</h1><p class="sub">工務專案系統 v5.0</p>'+GROUPS.map(([k,t,a])=>`<details data-grp="${k}" ${opened.has(k)?'open':''}><summary>${t}（${a().length}）</summary><p class="sub">${esc(a().join('、')||'尚未設定')}</p><button data-md="${k}" style="width:100%">編輯</button></details>`).join('')}
 document.addEventListener('toggle',e=>{const k=e.target.dataset?.grp;if(k)e.target.open?opened.add(k):opened.delete(k)},true);
 document.addEventListener('change',e=>{if(e.target.closest('#md')&&e.target.dataset.ren)paintModal()});
-document.addEventListener('click',e=>{if(e.target.id==='md')return closeModal();const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+document.addEventListener('click',e=>{if(e.target.id==='md'){revert();return closeModal()}const b=e.target.closest('button');if(!b)return;const d=b.dataset;
  if(d.md){if(d.md==='tpl')getT();openModal(d.md)}
  else if(d.mdx)closeModal();
  else if(d.ts){const t=getT(),name=$('mt_name').value.trim()||t.name,n={id:d.ts==='new'?uid():t.id,name,group:$('mt_group').value,per:+$('mt_per').value,fields:Object.fromEntries([...document.querySelectorAll('[data-mf]')].map(x=>[x.dataset.mf,x.checked]))};
@@ -733,7 +735,7 @@ function matView(){
   <button class="pri" data-mt="save" style="width:100%;margin-top:10px">儲存</button>${old?'<button data-mt="del" style="width:100%;margin-top:6px">刪除</button>':''}`;return}
  const list=mine().filter(r=>r.date===mt.date),sum=summary(mt.date,mt.date);
  mt.from=mt.from||mt.date.slice(0,8)+'01';mt.to=mt.to||mt.date;
- m.innerHTML=`<div class="top"><button data-go="log">返回</button><h1>材料紀錄</h1><button class="pri" data-mt="new">＋ 新增</button></div>
+ m.innerHTML=`<div class="top"><button data-go="log">取消</button><h1>材料紀錄</h1><button class="pri" data-mt="new">＋ 新增</button></div>
  <div class="two form"><select id="mp" aria-label="案場"><option value="">全部案場</option>${opts(projects,pfilter)}</select><input type="date" id="m_day" aria-label="查看日期" value="${mt.date}"></div>
  <h3>當日摘要</h3><div style="overflow-x:auto"><table><tr><th>材料</th><th>昨存</th>${MT.slice(0,5).map(t=>`<th>${t}</th>`).join('')}<th>在場</th></tr>${sum.map(s=>`<tr><td>${esc(s.name)}${pfilter?'':'<br><small>'+esc(s.proj)+'</small>'}</td><td>${num(s.start)}</td>${MT.slice(0,5).map(t=>`<td>${s[t]?num(s[t]):'–'}</td>`).join('')}<td><b class="${s.end<0?'urg':''}">${num(s.end)}</b></td></tr>`).join('')}</table></div>
  <h3>當日紀錄</h3>${list.map(r=>`<button class="row" data-mt="e:${r.uid}">${r.photos?.[0]?`<span class="ph" style="background-image:url(${r.photos[0]})"></span>`:''}<span class="t"><b>${esc(r.type)}　${esc(r.name)}　${r.qty}</b><span class="sub">${esc([r.proj,r.vendor,r.note].filter(Boolean).join('　'))}</span></span></button>`).join('')||'<p class="sub">這天沒有材料紀錄。</p>'}
@@ -821,21 +823,44 @@ document.addEventListener('touchstart',e=>{const r=e.target.closest?.('.row');sx
 document.addEventListener('touchend',e=>{if(!sx_)return;const [r,x,y]=sx_,dx=e.changedTouches[0].clientX-x,dy=e.changedTouches[0].clientY-y;sx_=null;if(Math.abs(dx)<60||Math.abs(dx)<2*Math.abs(dy))return;if(dx<0){document.querySelectorAll('.del').forEach(a=>a.remove());addDel(r)}else r.querySelector('.del')?.remove()},{passive:true});
 if(window.matchMedia&&matchMedia('(hover:hover) and (pointer:fine)').matches){document.addEventListener('mouseover',e=>{const r=e.target.closest?.('.row');if(r)addDel(r)});document.addEventListener('mouseout',e=>{const r=e.target.closest?.('.row');if(r&&!r.contains(e.relatedTarget))r.querySelector('.del')?.remove()})}
 document.addEventListener('click',e=>{if(!e.target.classList?.contains('del'))return;e.preventDefault();e.stopPropagation();const found=recOf(e.target.closest('.row'));if(!found?.[1])return;
- const [a,r]=found,i=a.indexOf(r);a.splice(i,1);sel.delete(r.id);persist();redraw();
- $('toast')?.remove();clearTimeout(undoT);const t=document.createElement('div');t.id='toast';t.innerHTML='<span role="status">已刪除 1 筆</span><button>復原</button>';document.body.append(t);
- t.querySelector('button').onclick=()=>{a.splice(Math.min(i,a.length),0,r);persist();redraw();t.remove()};undoT=setTimeout(()=>t.remove(),7000)},true);
+ const [a,r]=found,row=e.target.closest('.row');
+ ask('確定刪除這筆紀錄？',[['確定',()=>{const i=a.indexOf(r);if(i<0)return;a.splice(i,1);sel.delete(r.id);persist();redraw()}],['復原',()=>row.querySelector('.del')?.remove()]])},true);
+/* ---------- 確認視窗、底圖標註 ---------- */
+function ask(text,btns){$('dlg')?.remove();const d=document.createElement('div');d.id='dlg';d.innerHTML=`<div role="alertdialog" aria-modal="true"><p>${esc(text)}</p><div class="two"></div></div>`;document.body.append(d);
+ for(const [t,f] of btns){const b=document.createElement('button');b.textContent=t;b.onclick=ev=>{ev.stopPropagation();d.remove();f()};d.querySelector('.two').append(b)}}
+/* ---------- 取消 ---------- */
+let btAbort=false,mdSnap=null;
+const lists_=()=>[trades,tags,vendors,projects,matNames,floors,cats,(getT(),tpls)];
+const snapshot=()=>({a:lists_().map(x=>JSON.stringify(x)),o:[floorsBy,geo].map(x=>JSON.stringify(x)),r:[...items,...prog,...mats,...plans].map(x=>[x,x.proj,x.floor,x.name]),f:[pfilter,cam.project,cam.floor,planProj,op.tpl]});
+function revert(){const s=mdSnap;lists_().forEach((x,i)=>x.splice(0,x.length,...JSON.parse(s.a[i])));
+ [floorsBy,geo].forEach((x,i)=>{for(const k in x)delete x[k];Object.assign(x,JSON.parse(s.o[i]))});
+ for(const [x,p,f,n] of s.r){if(p!==undefined)x.proj=p;if(f!==undefined)x.floor=f;if(n!==undefined)x.name=n}
+ let pf;[pf,cam.project,cam.floor,planProj,op.tpl]=s.f;setProj(pf);save('geo',geo);save('cats',cats);save('tpls',tpls);keepLists();persist()}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.mdc){revert();closeModal()}
+ else if(b.dataset.cx)ask('取消這次操作？未儲存的照片與標註會放棄。',[['確定取消',()=>{if(bt.edit!==null){btLeave();go('bt')}else if(planMark){planLeave();go('plan')}else{img=null;base=null;cam.shapes=[];cam.text='';cam.tags=[];hist=[];hi=null;planStash=null;stash=null;cam.onPlan=false;tab='photo';camView()}}],['繼續編輯',()=>{}]])});
+let planMark=null;
+function planLeave(){if(!planMark)return;Object.assign(cam,planMark);planMark=null;img=null;base=null}
+function markPlan(){const p=plans.find(x=>x.photo===V.u);if(!p)return;const zoom_={s:Math.min(6,V.s),x:V.x,y:V.y};$('vw').remove();V=null;VP.clear();
+ const open_=async()=>{const im=await pic(p.photo);if(!im)return;btLeave();planLeave();planMark={...cam};
+  Object.assign(cam,{project:p.proj,floor:p.floor,text:'',tags:[],other:false,shapes:[],onPlan:false,tool:'select'});base=newCanvas(im);img=true;hist=[];hi=null;planStash=null;imgs={};tab='photo';z=zoom_;go('cam')};
+ if(img&&!planMark)ask('相機頁有尚未儲存的照片，繼續會放棄它。',[['繼續',open_],['取消',()=>{}]]);else open_()}
+async function planSave(){const back=planMark;
+ ask('標註完成，要怎麼處理？',[['加入日誌',async()=>{planMark=null;await keep();Object.assign(cam,back,{kind:cam.kind})}],['下載',()=>{hi=null;stamp();send(toBlob($('cv').toDataURL('image/jpeg',.9)),safeName(`${cam.project}_${cam.floor}_${cam.other&&cam.date||today()}.jpg`),false)}],['繼續標註',()=>{}]])}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(b?.dataset.go&&b.dataset.go!=='cam')planLeave()});
+document.addEventListener('change',e=>{if(e.target.classList.contains('camfile'))planLeave()},true);
 /* ---------- 相簿複選批次 ---------- */
 let bt={list:[],edit:null},btCam=null;
 const btTags=(arr,i)=>`<div class="tg">${arr.map(t=>`<button data-bx="${i}" data-tag="${esc(t)}">${esc(t)} ×</button>`).join('')}<select data-bta="${i}" aria-label="加入標籤"><option value="">＋ 加標籤</option>${opts(tags.filter(t=>!arr.includes(t)),'')}</select></div>`;
 async function btStart(files){
  const all=files.slice(0,10);bt={list:[],edit:null,date:today(),proj:pfilter||cam.project,floor:fl(pfilter||cam.project)[0]||'',tags:[],text:'',kind:'prog',stamp:true,msg:files.length>10?`一次最多 10 張，其餘 ${files.length-10} 張未載入。`:''};
- let bad=0;for(const [n,f] of all.entries()){m.innerHTML=`<p role="status">處理照片 ${n+1} / ${all.length}…</p>`;try{const x=await exif(f),src=await shrink(f,1280);if(!n&&x.date)bt.date=x.date;bt.list.push({src,floor:bt.floor,tags:[],text:'',out:null})}catch(_){bad++}await new Promise(ok=>setTimeout(ok,60))}
- if(bad)bt.msg+=`${bad} 張無法讀取。`;go('bt');
+ btAbort=false;let bad=0;for(const [n,f] of all.entries()){if(btAbort)break;m.innerHTML=`<p role="status">處理照片 ${n+1} / ${all.length}…</p><button data-bt="abort">取消</button>`;try{const x=await exif(f),src=await shrink(f,1280);if(!n&&x.date)bt.date=x.date;bt.list.push({src,floor:bt.floor,tags:[],text:'',out:null})}catch(_){bad++}await new Promise(ok=>setTimeout(ok,60))}
+ if(btAbort){bt={list:[],edit:null};go('cam');return}if(bad)bt.msg+=`${bad} 張無法讀取。`;go('bt');
 }
 function btView(){
- if(!bt.list.length){m.innerHTML='<h1>批次照片</h1><p class="sub">沒有待處理的照片。</p><button data-go="cam">返回</button>';return}
+ if(!bt.list.length){m.innerHTML='<h1>批次照片</h1><p class="sub">沒有待處理的照片。</p><button data-go="cam">取消</button>';return}
  const sel_=(a,id,v,list,label)=>`<select ${a}="${id}" aria-label="${label}">${withCur(list,v)}</select>`;
- m.innerHTML=`<div class="top"><h1>批次照片（${bt.list.length} 張）</h1><button data-bt="drop">放棄</button></div><p class="sub">${esc(bt.msg)}</p>
+ m.innerHTML=`<div class="top"><h1>批次照片（${bt.list.length} 張）</h1><button data-bt="drop">取消</button></div><p class="sub">${esc(bt.msg)}</p>
  <div class="form"><h3>全部套用</h3><div class="two"><input type="date" data-bf="date" aria-label="日期" value="${bt.date}">${sel_('data-bf','proj',bt.proj,projects,'案場')}</div><div class="two" style="margin-top:6px">${sel_('data-bf','floor',bt.floor,fl(bt.proj),'樓層')}<select data-bf="kind" aria-label="紀錄類型">${kindOpts(bt.kind)}</select></div>${btTags(bt.tags,'all')}<textarea data-bf="text" rows="2" aria-label="文字" placeholder="文字">${esc(bt.text)}</textarea>
  <button data-bt="apply" style="width:100%;margin-top:6px">套用樓層、標籤、文字到全部</button><label><input type="checkbox" data-bf="stamp" ${bt.stamp?'checked':''}> 在照片上印日期、案場、樓層與文字</label></div>
  <h3>逐張確認</h3>${bt.list.map((p,i)=>`<div class="pm form"><span class="ph" style="background-image:url(${p.out||p.src})"></span><div>${p.out?`<p class="sub">已標註（${esc(p.floor)}）。要改文字或樓層請重新標註。</p>`:`<select data-bp="${i}" data-k="floor" aria-label="第 ${i+1} 張樓層">${withCur(fl(bt.proj),p.floor)}</select><textarea data-bp="${i}" data-k="text" rows="1" aria-label="第 ${i+1} 張文字" placeholder="文字">${esc(p.text)}</textarea>`}${btTags(p.tags,i)}<div class="tg"><button data-bt="mark" data-i="${i}">標註</button><button data-bt="dl" data-i="${i}">下載</button><button data-bt="rm" data-i="${i}">移除</button></div></div></div>`).join('')}
@@ -864,9 +889,10 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  if(d.go&&d.go!=='cam')btLeave();
  if(d.bx!==undefined){const a=(d.bx==='all'?bt:bt.list[+d.bx]).tags;a.splice(a.indexOf(d.tag),1);btView();return}
  const k=d.bt,i=+d.i;if(!k)return;
+ if(k==='abort'){btAbort=true;return}
  if(k==='apply'){bt.list.forEach(p=>{if(!p.out){p.floor=bt.floor;p.text=bt.text}p.tags=[...bt.tags]});bt.msg='已套用到全部。';btView()}
  else if(k==='rm'){bt.list.splice(i,1);btView()}
- else if(k==='drop'){if(!b.dataset.arm){b.dataset.arm=1;b.textContent='再按一次放棄';return}bt={list:[],edit:null};go('cam')}
+ else if(k==='drop'){if(!b.dataset.arm){b.dataset.arm=1;b.textContent='再按一次放棄照片';return}bt={list:[],edit:null};go('cam')}
  else if(k==='mark')btMark(i);
  else if(k==='dl')send(toBlob(await burn(bt.list[i])),btName(i),false);
  else if(k==='all'){for(const [n,p] of bt.list.entries())if(!await send(toBlob(await burn(p)),btName(n),false))break}
