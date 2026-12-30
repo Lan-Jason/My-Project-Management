@@ -290,11 +290,11 @@ function photoName(u){const all=[...items,...prog],r=all.find(x=>pics(x).include
  const same=all.filter(x=>x.proj===r.proj&&x.date===r.date).sort((a,b)=>String(a.uid).localeCompare(String(b.uid))).flatMap(pics);
  return safeName(r.proj+'_'+r.date+(same.length>1?'_'+String(same.indexOf(u)+1).padStart(2,'0'):''))}
 const pdfName=d=>(d.proj+'_'+span(d.dates)+(docs.filter(x=>x.proj===d.proj&&span(x.dates)===span(d.dates)).length>1?'_'+d.vendor:'')+'.pdf').replace(/[\\/:*?"<>|]/g,'_');
-function makePdf(d){const pdf=new jspdf.jsPDF({unit:'mm',format:'a4'});d.pages.forEach((u,i)=>{if(i)pdf.addPage();pdf.addImage(u,'JPEG',0,0,210,297)});return pdf.output('blob')}
+function makePdf(d){const pdf=new jspdf.jsPDF({unit:'mm',format:'a4'});d.pages.forEach((u,i)=>{if(i)pdf.addPage();const o=layers.get(u),k=210/1240;pdf.addImage(o?o.bg:u,'JPEG',0,0,210,297);for(const p of o?.pics||[])pdf.addImage(p.u,p.u.startsWith('data:image/png')?'PNG':'JPEG',...p.r.map(v=>v*k))});return pdf.output('blob')}
 function wrap(x,s,w,max){const r=[];let l='';for(const c of s){if(c==='\n'){r.push(l);l='';continue}if(l&&x.measureText(l+c).width>w){r.push(l);l=''}l+=c}r.push(l);if(r.length>max){r.length=max;r[max-1]=r[max-1].slice(0,-1)+'…'}return r}
 const pic=u=>new Promise(r=>{if(!u)return r(null);const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=u});
 async function page(list,head,no_,total){
- const c=document.createElement('canvas');c.width=1240;c.height=1754;const x=c.getContext('2d');
+ const c=document.createElement('canvas');c.width=1240;c.height=1754;const x=c.getContext('2d');x.layer=[];
  const font=(s,b)=>x.font=`${b?700:400} ${s}px "Noto Sans TC",sans-serif`;
  x.fillStyle='#fff';x.fillRect(0,0,1240,1754);x.fillStyle='#111';x.textBaseline='top';
  font(36,1);x.fillText(wrap(x,(op.proj?head.proj+'　':'')+(head.title||head.name),760,1)[0],50,40);
@@ -311,7 +311,7 @@ async function page(list,head,no_,total){
   if(after){x.strokeStyle='#888';x.lineWidth=2;x.setLineDash([10,8]);x.strokeRect(X,end-after,cw,after);x.setLineDash([]);x.fillStyle='#666';font(20);x.fillText('改善後（請填寫）',X+10,end-after+8)}
  }
  x.fillStyle='#666';font(20);x.textAlign='right';x.fillText(`第 ${no_} / ${total} 頁`,1190,1720);
- return c.toDataURL('image/jpeg',.9);
+ return flatten(c,x,.92);
 }
 document.addEventListener('change',e=>{if(e.target.id.startsWith('o_')){op[e.target.id.slice(2)]=e.target.checked;save('pdfop',op);pdfView()}});
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
@@ -376,20 +376,57 @@ async function seal(text,pw){const salt=crypto.getRandomValues(new Uint8Array(16
  const out=await crypto.subtle.encrypt({name:'AES-GCM',iv},await keyOf(pw,salt),new TextEncoder().encode(text));
  return JSON.stringify({app:'site-log-enc',salt:b64(salt),iv:b64(iv),data:b64(new Uint8Array(out))})}
 async function unlock(){const pw=$('pwin').value,say=t=>$('msg').textContent=t;say('解密中…');
- try{const d=locked,out=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(d.iv)},await keyOf(pw,unb64(d.salt)),unb64(d.data)),text=new TextDecoder().decode(out);locked=null;await restore({text:async()=>text})}
+ try{const d=locked,out=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(d.iv)},await keyOf(pw,unb64(d.salt)),unb64(d.data)),text=new TextDecoder().decode(out);locked=null;await restore(new Blob([text]))}
  catch(_){say('密碼錯誤或檔案已損壞，資料沒有變動。')}}
 document.addEventListener('change',e=>{if(e.target.id==='usepw')$('pwbox').hidden=!e.target.checked});
 document.addEventListener('click',e=>{const p=e.target.closest('[data-pw]');if(!p)return;if(p.dataset.pw==='cancel'){locked=null;exportView()}else unlock()});
 const clean=(v,k)=>{if(k==='photos')return Array.isArray(v)?v.filter(u=>/^data:image\/\w+;base64,[\w+\/=]+$/.test(u)):[];if(k==='photo'||k==='url')return /^data:image\/\w+;base64,[\w+\/=]+$/.test(v)?v:'';return typeof v==='string'?v.replace(/</g,'＜').replace(/>/g,'＞').replace(/"/g,'＂'):v};
+/* 分段讀取大型備份：一次只解析一筆紀錄，避免整個檔案佔滿記憶體 */
+const REC=['items','prog','shots','plans','mats'];
+async function scanBackup(file,onRec,onMeta,onProgress){
+ const dec=new TextDecoder(),STEP=2097152;let depth=0,inStr=false,esc_=false,key='',str='',parts=null,capAt=0;
+ for(let off=0;off<file.size;off+=STEP){
+  const t=dec.decode(await file.slice(off,off+STEP).arrayBuffer(),{stream:off+STEP<file.size});let i=0,from=parts?0:-1,strFrom=inStr&&!parts&&depth===1?0:-1;
+  while(i<t.length){
+   if(esc_){esc_=false;i++;continue}
+   const re=inStr?/["\\]/g:/["{}\[\]]/g;re.lastIndex=i;const hit=re.exec(t);if(!hit)break;const c=hit[0],at=hit.index;i=at+1;
+   if(c==='\\')esc_=true;
+   else if(c==='"'){inStr=!inStr;if(!parts&&depth===1){if(inStr){str='';strFrom=i}else{str+=t.slice(strFrom,at);strFrom=-1}}}
+   else if(c==='{'||c==='['){
+    if(!parts){if(depth===1)key=str;const isList=depth===1&&REC.includes(key);if((depth===1&&!isList)||(depth===2&&REC.includes(key))){parts=[];from=at;capAt=depth}}
+    depth++}
+   else{depth--;if(parts&&depth===capAt){parts.push(t.slice(from,i));const txt=parts.join('');parts=null;from=-1;await(capAt===2?onRec(key,txt):onMeta(key,txt))}}
+  }
+  if(parts)parts.push(t.slice(from));if(strFrom>=0)str+=t.slice(strFrom);
+  onProgress(Math.min(100,Math.round((off+STEP)/file.size*100)));
+ }
+ if(depth!==0||inStr)throw new Error('cut');
+}
+const parseC=t=>JSON.parse(t,(k,v)=>clean(v,k));
 async function restore(file){
- try{const d=JSON.parse(await file.text(),(k,v)=>clean(v,k));if(d.app==='site-log-enc'){locked=d;note='請輸入密碼。';exportView();return}if(d.app!=='site-log')throw 0;let n=0;
-  for(const [type,a] of Object.entries(lists()))for(const r of d[type]||[]){const i=a.findIndex(x=>x.uid===r.uid);
-   if(i<0){if(type==='items'){r.id=Number(r.id)||0;if(a.some(x=>x.id===r.id))r.id=Math.max(0,...a.map(x=>x.id))+1}r.keep=true;a.push(r);n++}
-   else if(r.t>a[i].t){r.id=a[i].id;r.keep=true;a[i]=r;n++}}
-  for(const [a,b] of [[projects,d.projects],[vendors,d.vendors],[floors,d.floors],[trades,d.trades],[tags,d.tags],[matNames,d.matNames]])for(const v of b||[])if(!a.includes(v))a.push(v);
-  for(const k of d.cats||[])if(/^#[0-9a-f]{6}$/i.test(k.c)&&!cats.some(a=>a.n===k.n))cats.push({n:k.n,c:k.c});save('cats',cats);getT();for(const t of d.tpls||[])if(t.fields&&!tpls.some(x=>x.id===t.id))tpls.push(t);save('tpls',tpls);Object.assign(geo,d.geo||{});for(const [k,a] of Object.entries(d.floorsBy||{})){const o=own(k);for(const v of a)if(!o.includes(v))o.push(v)}save('geo',geo);keepLists();items.sort((a,b)=>b.id-a.id);migrate();persist();note=`匯入完成，新增或更新 ${n} 筆。`}
- catch(_){note='這不是本系統的備份檔，資料沒有變動。'}
- exportView();
+ let n=0,started=false;const fresh=!(items.length||prog.length||mats.length||plans.length);const box=document.createElement('div');box.id='busy';box.innerHTML='<p id="bt_" role="status">檢查備份檔…</p>';
+ try{
+  const head=await file.slice(0,200).text();
+  if(head.includes('"app":"site-log-enc"')){
+   if(file.size>60e6){note='這個加密備份太大，手機無法解密。請改用未加密的備份。';return exportView()}
+   locked=parseC(await file.text());note='請輸入密碼。';return exportView()}
+  if(!head.includes('"app":"site-log"')){note='這不是本系統的備份檔，資料沒有變動。';return exportView()}
+  document.body.append(box);const meta={},ids=new Map();
+  await scanBackup(file,async(type,txt)=>{const a=lists()[type],r=parseC(txt),i=a.findIndex(x=>x.uid===r.uid);
+    if(i<0){if(type==='items'){r.id=Number(r.id)||0;if(a.some(x=>x.id===r.id))r.id=Math.max(0,...a.map(x=>x.id))+1}r.keep=true;a.push(r);n++}
+    else if(r.t>a[i].t){r.id=a[i].id;r.keep=true;a[i]=r;n++}else return;
+    started=true;if(n%5===0){persist();await new Promise(ok=>setTimeout(ok,80))}},
+   (k,txt)=>{meta[k]=parseC(txt)},
+   p=>{const x=$('bt_');if(x)x.textContent=`匯入中 ${p}%，請保持畫面開啟`});
+  mergeMeta(meta,fresh);note=`匯入完成，新增或更新 ${n} 筆。`;
+ }catch(e){note=started?`匯入中斷，已匯入 ${n} 筆。請重新開啟網頁後再匯入同一個檔案，會從缺少的部分補上。`:'讀取失敗：檔案可能不完整，或手機記憶體不足。資料沒有變動。'}
+ items.sort((a,b)=>b.id-a.id);migrate();persist();box.remove();exportView();
+}
+function mergeMeta(d,fresh){
+ /* 空白裝置：清單完全採用備份內容，不混入預設範例 */
+ if(fresh){for(const [a,b] of [[projects,d.projects],[vendors,d.vendors],[floors,d.floors],[trades,d.trades],[tags,d.tags],[matNames,d.matNames]])if(b?.length)a.splice(0,a.length,...b);floorsBy={};if(d.cats)cats.splice(0,cats.length);setProj('');if(!projects.includes(cam.project))cam.project=planProj=projects[0]}
+ for(const [a,b] of [[projects,d.projects],[vendors,d.vendors],[floors,d.floors],[trades,d.trades],[tags,d.tags],[matNames,d.matNames]])for(const v of b||[])if(!a.includes(v))a.push(v);
+ for(const k of d.cats||[])if(/^#[0-9a-f]{6}$/i.test(k.c)&&!cats.some(a=>a.n===k.n))cats.push({n:k.n,c:k.c});save('cats',cats);getT();for(const t of d.tpls||[])if(t.fields&&!tpls.some(x=>x.id===t.id))tpls.push(t);save('tpls',tpls);Object.assign(geo,d.geo||{});for(const [k,a] of Object.entries(d.floorsBy||{})){if(!floorsBy[k]){floorsBy[k]=[...a];continue}const o=floorsBy[k];for(const v of a)if(!o.includes(v))o.push(v)}save('geo',geo);keepLists();
 }
 /* ---------- 日誌、月曆 ---------- */
 const records=()=>[...items.map(x=>({...x,def:x.id,status:x.done?'已結案':'待處理'})),...prog.map((p,i)=>({...p,i})),...shots.map(s=>({date:s.date,proj:s.project,floor:s.floor,text:s.text,photo:s.url,trade:'標註照片'}))].filter(r=>!pfilter||r.proj===pfilter);
@@ -417,14 +454,14 @@ async function repView(){
  m.innerHTML=`<div class="top"><button data-go="export">取消</button><h1>日誌 PDF</h1></div><p class="sub">專案：${esc(pfilter||'全部')}</p><div class="two form"><input type="date" id="r_from" aria-label="開始日期" value="${rep.from}"><input type="date" id="r_to" aria-label="結束日期" value="${rep.to}"></div><div id="pv">產生預覽中…</div><p id="msg" class="sub" role="status"></p>`;
  const l=records().filter(r=>r.date>=rep.from&&r.date<=rep.to).sort((a,b)=>a.date.localeCompare(b.date)).flatMap(split4),mine=rep;
  const pages=[],total=Math.ceil(l.length/4);
- for(let p=0;p<total;p++){const c=document.createElement('canvas');c.width=1240;c.height=1754;const x=c.getContext('2d');const f=(s,b)=>x.font=`${b?700:400} ${s}px "Noto Sans TC",sans-serif`;
+ for(let p=0;p<total;p++){const c=document.createElement('canvas');c.width=1240;c.height=1754;const x=c.getContext('2d');x.layer=[];const f=(s,b)=>x.font=`${b?700:400} ${s}px "Noto Sans TC",sans-serif`;
   x.fillStyle='#fff';x.fillRect(0,0,1240,1754);x.fillStyle='#111';x.textBaseline='top';f(40,1);x.fillText(wrap(x,(pfilter?pfilter+'　':'')+'工作日誌',1100,1)[0],70,60);x.fillRect(70,125,1100,4);
   for(const [k,r] of l.slice(p*4,p*4+4).entries()){let y=150+k*385;const im=pics(r).length,w=im?660:1100;
    const line=(s,size,b,max)=>{if(!s)return;f(size,b);for(const t of wrap(x,s,w,max)){x.fillText(t,70,y);y+=size*1.45}};
    x.fillStyle='#111';x.fillStyle=colorOf(catName(r));line(r.date+'　'+catName(r)+'　'+(pfilter?'':r.proj),24,1,1);x.fillStyle='#111';line(r.text||'（無說明）',32,1,2);line([r.floor,r.trade,r.vendor,r.status].filter(Boolean).join('　'),24,0,2);line(r.memo&&'備忘：'+r.memo,24,0,4);
    if(im)await grid(x,pics(r),760,150+k*385,410,350);
    x.fillStyle='#ccc';x.fillRect(70,150+k*385+365,1100,2)}
-  x.fillStyle='#666';f(22);x.fillText(`第 ${p+1} / ${total} 頁`,1040,1705);pages.push(c.toDataURL('image/jpeg',.86))}
+  x.fillStyle='#666';f(22);x.fillText(`第 ${p+1} / ${total} 頁`,1040,1705);pages.push(await flatten(c,x,.92))}
  if(rep!==mine||view!=='log')return;mine.pages=pages;
  $('pv').innerHTML=pages.length?`<button class="pri" data-rp="down" style="width:100%;margin-top:8px">下載 PDF</button>${pages.map(u=>`<img src="${u}" alt="日誌頁面預覽" style="width:100%;border:1px solid var(--line);margin-top:10px">`).join('')}`:'<p class="sub">這段期間沒有紀錄，請調整日期。</p>';
 }
@@ -507,9 +544,12 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(d.a==='save2')saveForm();
 });
 /* 依照片比例挑選欄數，讓照片在框內面積最大（不裁切） */
+const layers=new Map();
+/* 文字層與照片分開：預覽用合成圖，PDF 直接放入原照片 */
+async function flatten(c,x,q){const bg=c.toDataURL('image/jpeg',q);for(const p of x.layer){const im=await pic(p.u);if(im)x.drawImage(im,...p.r)}const view_=c.toDataURL('image/jpeg',.8);layers.set(view_,{bg,pics:x.layer});c.width=c.height=0;return view_}
 async function grid(x,list,X,Y,W,H){const ims=(await Promise.all(list.slice(0,4).map(pic))).filter(Boolean),n=ims.length;if(!n)return;let best;
  for(let c=1;c<=n;c++){const r=Math.ceil(n/c),w=(W-(c-1)*8)/c,h=(H-(r-1)*8)/r,area=ims.reduce((a,im)=>{const s=Math.min(w/im.width,h/im.height);return a+im.width*im.height*s*s},0);if(!best||area>best.area)best={c,w,h,area}}
- ims.forEach((im,k)=>{const {c,w,h}=best,s=Math.min(w/im.width,h/im.height);x.drawImage(im,X+(k%c)*(w+8)+(w-im.width*s)/2,Y+Math.floor(k/c)*(h+8)+(h-im.height*s)/2,im.width*s,im.height*s)})}
+ ims.forEach((im,k)=>{const {c,w,h}=best,s=Math.min(w/im.width,h/im.height);const r=[X+(k%c)*(w+8)+(w-im.width*s)/2,Y+Math.floor(k/c)*(h+8)+(h-im.height*s)/2,im.width*s,im.height*s];if(x.layer)x.layer.push({u:im.src,r});else x.drawImage(im,...r)})}
 /* ---------- 分類顏色、缺失清單篩選 ---------- */
 let cats=load('cats',[{n:'材料進場',c:'#21a44a'},{n:'會議紀錄',c:'#8e44ad'}]),lf={proj:'',floor:'',trade:'',vendor:''};
 const colorOf=n=>n==='缺失'?'#d9302a':n==='進度'?'#1673ff':(cats.find(k=>k.n===n)?.c||'#777777');
